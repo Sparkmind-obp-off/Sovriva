@@ -21,11 +21,13 @@ Acceptance: architecture is reviewable; repository has a minimal Worker entry po
 Acceptance: local test and non-production deployment work without paid infrastructure or live provider keys.
 
 ## Phase 2 — Commerce foundation
-- [ ] D1 migrations for roles, categories, product candidates, suppliers, offers, audit, approvals, provider policies.
-- [ ] Mock catalog and supplier fixtures.
-- [ ] Product and supplier operations APIs.
-- [ ] Role-protected operations interface.
-- [ ] Deterministic pricing and margin calculator.
+- [x] Add initial D1-compatible commerce schema for workspaces, membership, categories, suppliers, products, supplier offers, approvals, and audit events.
+- [x] Add schema tests for core tables, required fields, non-negative costs, supplier reference protection, and workspace isolation.
+- [ ] Execute schema tests and validate migration on a disposable local D1/SQLite database.
+- [ ] Add mock catalog and supplier fixtures.
+- [ ] Add repository/service layer and product/supplier operations APIs.
+- [ ] Add role-protected operations interface.
+- [x] Keep deterministic pricing and margin calculator in the domain layer.
 
 Acceptance: operators can manage mock products and suppliers with authorization and audit coverage.
 
@@ -74,15 +76,16 @@ Acceptance: no product goes live until supplier, margin, shipping, returns, cust
 - Do not add paid services or paid plans without explicit owner approval.
 - Do not add GitHub Actions or mandatory CI/CD.
 - Keep production actions owner-approved and manually deployable.
-
+- Never apply a migration to production without explicit owner approval.
 
 ## Current implementation snapshot (2026-12-02)
 
-- Repository already contains the Cloudflare Python Worker health/meta entrypoint and Wrangler configuration.
-- Added provider contracts and a default-off registry for Tavily, SerpApi, Firecrawl, and TinyFish.
-- Added deterministic margin calculation and a mock-only product research workflow.
-- Added unit tests; they have not yet been executed in a local project checkout.
-- Added Cloudflare/LangGraph runtime compatibility and Clerk integration records.
-- Added a fail-closed authentication boundary and Clerk environment placeholders; the concrete cryptographic Clerk verifier and frontend sign-in UI remain pending.
-- LangGraph graph execution/checkpointing, D1 migrations, and real provider adapters remain pending.
-- Unit tests are authored but have not been executed in a local checkout.
+- Repository contains the Cloudflare Python Worker health/meta entrypoint and Wrangler configuration.
+- Provider contracts and default-off registry exist for Tavily, SerpApi, Firecrawl, and TinyFish.
+- Deterministic margin calculation and a mock-only product research workflow exist.
+- Cloudflare/LangGraph runtime compatibility and Clerk integration records exist.
+- A fail-closed authentication boundary and Clerk environment placeholders exist; concrete cryptographic Clerk verification and frontend sign-in UI remain pending.
+- Added `migrations/0001_commerce_core.sql` for workspace-scoped commerce records. Composite foreign keys prevent products/offers from crossing workspace boundaries.
+- Added `tests/test_schema.py` for schema and tenant-isolation constraints. Tests are authored but have not yet been executed in a local checkout.
+- The migration has not been applied to any D1 database.
+- LangGraph graph execution/checkpointing, D1 repository APIs, UI, and live provider adapters remain pending.
