@@ -1,9 +1,9 @@
 from decimal import Decimal
 import unittest
 
-from sovriva.agents.product_research import ProductCandidate, run_mock_product_research
-from sovriva.commerce.margin import calculate_margin
-from sovriva.providers.registry import ProviderRegistry
+from zovrena.agents.product_research import ProductCandidate, run_mock_product_research
+from zovrena.commerce.margin import calculate_margin
+from zovrena.providers.registry import ProviderRegistry
 
 
 class MarginTests(unittest.TestCase):
