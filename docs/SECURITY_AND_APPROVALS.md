@@ -6,14 +6,14 @@ Clerk is the selected authentication provider. Use Clerk for sign-in, session id
 
 ## Authorization
 
-SOVRIVA must enforce authorization server-side. Initial roles:
+ZOVRENA must enforce authorization server-side. Initial roles:
 - Owner: all administrative controls and production approvals.
 - Admin: day-to-day operations within granted scope; cannot bypass owner-only production gates.
 - Operator: catalog, supplier, and order operations within assigned permissions.
 - Analyst: read-only research and analytics.
 - Customer: own profile, cart, and orders only.
 
-Role names are application policy and must be stored/mapped in SOVRIVA, not inferred from client-provided claims alone.
+Role names are application policy and must be stored/mapped in ZOVRENA, not inferred from client-provided claims alone.
 
 ## Approval-required actions
 
