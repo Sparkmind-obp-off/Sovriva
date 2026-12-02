@@ -83,4 +83,6 @@ Acceptance: no product goes live until supplier, margin, shipping, returns, cust
 - Added deterministic margin calculation and a mock-only product research workflow.
 - Added unit tests; they have not yet been executed in a local project checkout.
 - Added Cloudflare/LangGraph runtime compatibility and Clerk integration records.
-- Clerk token verification, frontend sign-in UI, LangGraph graph execution/checkpointing, D1 migrations, and real provider adapters remain pending.
+- Added a fail-closed authentication boundary and Clerk environment placeholders; the concrete cryptographic Clerk verifier and frontend sign-in UI remain pending.
+- LangGraph graph execution/checkpointing, D1 migrations, and real provider adapters remain pending.
+- Unit tests are authored but have not been executed in a local checkout.
