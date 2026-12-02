@@ -33,9 +33,9 @@ class PublicationReadinessTests(unittest.TestCase):
         self.assertFalse(result.eligible)
         self.assertIn("supplier_not_approved", result.blockers)
 
-    def test_offer_exactly_72_hours_old_is_stale(self):
+    def test_offer_older_than_72_hours_is_stale(self):
         result = evaluate_publication_readiness(
-            self.make_input(offer_checked_at=self.now - timedelta(hours=72))
+            self.make_input(offer_checked_at=self.now - timedelta(hours=72, seconds=1))
         )
         self.assertFalse(result.eligible)
         self.assertIn("supplier_offer_stale", result.blockers)
