@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sovriva-api",
+  "name": "zovrena-api",
   "main": "src/entry.py",
   "compatibility_date": "2026-12-02",
   "compatibility_flags": ["python_workers"],
