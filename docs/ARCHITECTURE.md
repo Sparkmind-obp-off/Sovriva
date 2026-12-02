@@ -1,8 +1,8 @@
-# SOVRIVA System Architecture
+# ZOVRENA System Architecture
 
 ## 1. Product boundary
 
-SOVRIVA is the physical-commerce operating business under VORLANT. It is not the parent brand and is not merely a dropshipping storefront. Its initial operating model is supplier-fulfilled physical commerce, with a multi-category catalog and evidence-led expansion.
+ZOVRENA is the physical-commerce operating business under VORLANT. It is not the parent brand and is not merely a dropshipping storefront. Its initial operating model is supplier-fulfilled physical commerce, with a multi-category catalog and evidence-led expansion.
 
 The platform must keep business capabilities separate from infrastructure and AI providers so that providers can be replaced without rewriting commerce domain logic.
 
@@ -45,7 +45,7 @@ The platform must keep business capabilities separate from infrastructure and AI
 - R2: product media, generated artifacts, and durable files.
 - Queues / Workflows: asynchronous and durable work when justified.
 - Durable Objects: only for coordination/stateful concurrency needs that cannot be handled more simply.
-- Clerk: authentication identity; SOVRIVA owns application roles and permissions.
+- Clerk: authentication identity; ZOVRENA owns application roles and permissions.
 
 ## 3. Runtime decision
 
