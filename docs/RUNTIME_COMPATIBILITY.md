@@ -27,7 +27,7 @@
 - Do not assume every LangChain community integration works in Pyodide.
 - Pin exact versions and lock dependencies before deployment.
 - Prefer Cloudflare's maintained integration packages and examples over hand-written compatibility shims.
-- Do not copy upstream stub implementations blindly; review licenses, package versions, and whether each stub is safe for the specific SOVRIVA feature.
+- Do not copy upstream stub implementations blindly; review licenses, package versions, and whether each stub is safe for the specific ZOVRENA feature.
 - The initial mock domain workflow remains usable without LangGraph so that business logic tests do not require model or provider access.
 
 ## Required compatibility spike
@@ -42,7 +42,7 @@ Before adding LangGraph packages to production dependencies:
 6. Confirm no provider API key, paid model, hosted LangGraph service, VPS, or paid Cloudflare upgrade is required for this test.
 7. Record package versions, compatibility date, binding names, known limitations, and test results.
 
-## Current SOVRIVA status
+## Current ZOVRENA status
 
 - Architecture decision: selected.
 - Deterministic domain primitives and mock provider registry: added.
