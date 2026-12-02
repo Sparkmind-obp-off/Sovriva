@@ -1,0 +1,14 @@
+[project]
+name = "sovriva"
+version = "0.1.0"
+description = "SOVRIVA Agentic Multi-Category Commerce"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "workers-py",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
