@@ -1,0 +1,75 @@
+# SOVRIVA Delivery Roadmap
+
+## Phase 0 — Repository and architecture foundation
+- [x] Initialize project direction and architecture documentation.
+- [x] Define provider-off/mock-first policy.
+- [x] Define authentication, authorization, and approval boundaries.
+- [ ] Add project scaffold after runtime/package compatibility spike.
+- [ ] Add threat model and data classification.
+
+Acceptance: architecture is reviewable; no secrets or paid resources are required.
+
+## Phase 1 — Runtime and identity spike
+- [ ] Create minimal Cloudflare Python Worker with health endpoint.
+- [ ] Verify D1 and R2 bindings.
+- [ ] Verify Clerk session verification server-side.
+- [ ] Test exact pinned LangGraph dependencies under Python Workers.
+- [ ] Record supported/unsupported packages and deployment constraints.
+- [ ] Add a manual deployment runbook; no GitHub Actions.
+
+Acceptance: local test and non-production deployment work without paid infrastructure or live provider keys.
+
+## Phase 2 — Commerce foundation
+- [ ] D1 migrations for roles, categories, product candidates, suppliers, offers, audit, approvals, provider policies.
+- [ ] Mock catalog and supplier fixtures.
+- [ ] Product and supplier operations APIs.
+- [ ] Role-protected operations interface.
+- [ ] Deterministic pricing and margin calculator.
+
+Acceptance: operators can manage mock products and suppliers with authorization and audit coverage.
+
+## Phase 3 — First agentic vertical slice
+- [ ] LangGraph product research workflow using mock nodes.
+- [ ] Typed graph state and deterministic validation.
+- [ ] Draft-only recommendations.
+- [ ] Human review and approval.
+- [ ] Graph run history and audit correlation.
+- [ ] Tests for success, failure, retries, and approval pause/resume.
+
+Acceptance: one complete research-to-review workflow works without live providers or autonomous external actions.
+
+## Phase 4 — Provider adapters
+- [ ] Common adapter interfaces.
+- [ ] Tavily read-only search adapter.
+- [ ] Firecrawl public-page extraction adapter.
+- [ ] SerpApi search adapter if justified.
+- [ ] TinyFish browser capability only for explicitly authorized tasks.
+- [ ] Per-provider kill switch, quotas, timeouts, and cost visibility.
+
+Acceptance: each provider can be independently disabled and replaced; mock mode remains fully tested.
+
+## Phase 5 — Commerce launch readiness
+- [ ] Select initial categories from evidence.
+- [ ] Validate supplier terms, shipping, return handling, and product quality.
+- [ ] Customer storefront and checkout design.
+- [ ] Payment and order lifecycle integration only after provider and legal review.
+- [ ] Fulfillment and customer support procedures.
+- [ ] Operational dashboards and incident runbooks.
+
+Acceptance: no product goes live until supplier, margin, shipping, returns, customer support, and payment flows are validated.
+
+## Phase 6 — Expansion
+- [ ] Additional categories and suppliers.
+- [ ] Multiple storefronts/channels.
+- [ ] Affiliate/reseller and other commerce models where justified.
+- [ ] More bounded agents with measurable operational benefit.
+- [ ] Localization and international market support.
+
+## Delivery rules
+
+- Work in small, reviewable commits.
+- Preserve existing user data and repository history.
+- Do not overwrite existing files without fetching and checking their current content.
+- Do not add paid services or paid plans without explicit owner approval.
+- Do not add GitHub Actions or mandatory CI/CD.
+- Keep production actions owner-approved and manually deployable.
