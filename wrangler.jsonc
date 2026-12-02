@@ -4,6 +4,14 @@
   "main": "src/entry.py",
   "compatibility_date": "2026-12-02",
   "compatibility_flags": ["python_workers"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zovrena-production",
+      "database_id": "98514f34-c37f-49d4-9cbb-233451938e12",
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": {
     "enabled": true
   }

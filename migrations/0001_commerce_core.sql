@@ -1,5 +1,5 @@
--- SOVRIVA commerce core, initial schema.
--- D1/SQLite compatible. Apply to a development database before any production rollout.
+-- ZOVRENA commerce core, initial schema.
+-- D1/SQLite compatible. Initial production schema; apply only after owner approval.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE workspaces (
