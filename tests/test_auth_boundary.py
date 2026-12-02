@@ -1,6 +1,6 @@
 import unittest
 
-from sovriva.security.auth import (
+from zovrena.security.auth import (
     AuthenticationError,
     Principal,
     authenticate_request,
