@@ -4,13 +4,14 @@
 - [x] Initialize project direction and architecture documentation.
 - [x] Define provider-off/mock-first policy.
 - [x] Define authentication, authorization, and approval boundaries.
-- [ ] Add project scaffold after runtime/package compatibility spike.
+- [x] Add minimal project scaffold and Cloudflare Python Worker health endpoint.
 - [ ] Add threat model and data classification.
 
-Acceptance: architecture is reviewable; no secrets or paid resources are required.
+Acceptance: architecture is reviewable; repository has a minimal Worker entry point; no secrets or paid resources are required.
 
 ## Phase 1 — Runtime and identity spike
-- [ ] Create minimal Cloudflare Python Worker with health endpoint.
+- [x] Create minimal Cloudflare Python Worker with health endpoint.
+- [ ] Verify local Python Worker execution and non-production deployment.
 - [ ] Verify D1 and R2 bindings.
 - [ ] Verify Clerk session verification server-side.
 - [ ] Test exact pinned LangGraph dependencies under Python Workers.
