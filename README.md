@@ -1,8 +1,10 @@
-# SOVRIVA
+# ZOVRENA
 
-**SOVRIVA is a multi-category physical-commerce business built to operate through an agentic commerce system.** It is a child business brand under VORLANT.
+> **Brand decision (2026-12-02):** ZOVRENA is the locked physical-commerce child brand under VORLANT. The prior SOVRIVA working name is retired for this project. Domain and trademark checks were reported by the owner; this repository does not constitute legal clearance or guarantee registration.
 
-This repository is the implementation home for the SOVRIVA commerce platform and its agentic operating capabilities.
+**ZOVRENA is a multi-category physical-commerce business built to operate through an agentic commerce system.** It is a child business brand under VORLANT.
+
+This repository is the implementation home for the ZOVRENA commerce platform and its agentic operating capabilities.
 
 ## Business direction
 
@@ -20,7 +22,7 @@ This repository is the implementation home for the SOVRIVA commerce platform and
 - **LangChain:** supporting model, tool, and integration abstractions where they add value; it is not a second orchestration loop.
 - **Provider adapters:** TinyFish, Firecrawl, Tavily, and SerpApi are optional capabilities behind a common interface.
 - **Mock-first development:** provider calls are disabled by default; tests and demos use deterministic fixtures.
-- **Clerk:** authentication and identity; authorization is enforced server-side with SOVRIVA roles and permissions.
+- **Clerk:** authentication and identity; authorization is enforced server-side with ZOVRENA roles and permissions.
 
 ## Non-negotiable operating constraints
 
