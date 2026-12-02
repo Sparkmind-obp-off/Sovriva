@@ -1,4 +1,4 @@
-# SOVRIVA Delivery Roadmap
+# ZOVRENA Delivery Roadmap
 
 ## Phase 0 — Repository and architecture foundation
 - [x] Initialize project direction and architecture documentation.
