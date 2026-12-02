@@ -2,14 +2,14 @@
 
 ## Selected identity provider
 
-Clerk is the selected identity provider for SOVRIVA. Clerk owns sign-up/sign-in, credential storage, sessions, MFA, and OAuth identity. SOVRIVA owns its application workspaces, roles, permissions, and resource authorization.
+Clerk is the selected identity provider for ZOVRENA. Clerk owns sign-up/sign-in, credential storage, sessions, MFA, and OAuth identity. ZOVRENA owns its application workspaces, roles, permissions, and resource authorization.
 
 ## Request flow
 
 1. A browser or mobile client uses a Clerk frontend SDK to sign in and obtain a short-lived Clerk session token.
-2. The client sends the session token to the SOVRIVA API using `Authorization: Bearer <token>` (preferred for cross-origin API calls) or the Clerk `__session` cookie for same-origin requests.
+2. The client sends the session token to the ZOVRENA API using `Authorization: Bearer <token>` (preferred for cross-origin API calls) or the Clerk `__session` cookie for same-origin requests.
 3. The Python Worker verifies the token signature and claims before reading or mutating protected data.
-4. SOVRIVA maps the verified Clerk `sub` user ID to workspace membership and application permissions.
+4. ZOVRENA maps the verified Clerk `sub` user ID to workspace membership and application permissions.
 5. Each protected operation checks role, tenant/workspace scope, and action-specific approval policy.
 
 Clerk documentation:
@@ -43,7 +43,7 @@ Initial roles:
 - analyst
 - customer
 
-Role assignment and workspace membership are stored and enforced by SOVRIVA. Clerk authentication proves identity; it does not grant owner or admin privileges automatically.
+Role assignment and workspace membership are stored and enforced by ZOVRENA. Clerk authentication proves identity; it does not grant owner or admin privileges automatically.
 
 ## Current status
 
