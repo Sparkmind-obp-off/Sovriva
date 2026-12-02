@@ -1,7 +1,7 @@
 [project]
-name = "sovriva"
+name = "zovrena"
 version = "0.1.0"
-description = "SOVRIVA Agentic Multi-Category Commerce"
+description = "ZOVRENA Agentic Multi-Category Commerce"
 requires-python = ">=3.13"
 dependencies = []
 
