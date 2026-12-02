@@ -36,6 +36,7 @@ This repository is the implementation home for the ZOVRENA commerce platform and
 
 ## Start here
 
+- **[ZOVRENA Master Blueprint](docs/ZOVRENA_MASTER_BLUEPRINT.md)** - single source of truth (documentation system v1.0, `docs/00_FOUNDATION` .. `docs/23_IMPLEMENTATION_HANDOFF`; proposals await owner approval)
 - [Brand decision and naming record](docs/BRAND_IDENTITY.md)
 
 - [Architecture](docs/ARCHITECTURE.md)
