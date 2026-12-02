@@ -74,3 +74,13 @@ Acceptance: no product goes live until supplier, margin, shipping, returns, cust
 - Do not add paid services or paid plans without explicit owner approval.
 - Do not add GitHub Actions or mandatory CI/CD.
 - Keep production actions owner-approved and manually deployable.
+
+
+## Current implementation snapshot (2026-12-02)
+
+- Repository already contains the Cloudflare Python Worker health/meta entrypoint and Wrangler configuration.
+- Added provider contracts and a default-off registry for Tavily, SerpApi, Firecrawl, and TinyFish.
+- Added deterministic margin calculation and a mock-only product research workflow.
+- Added unit tests; they have not yet been executed in a local project checkout.
+- Added Cloudflare/LangGraph runtime compatibility and Clerk integration records.
+- Clerk token verification, frontend sign-in UI, LangGraph graph execution/checkpointing, D1 migrations, and real provider adapters remain pending.
