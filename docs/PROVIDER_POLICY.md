@@ -2,7 +2,7 @@
 
 ## Purpose
 
-SOVRIVA may use external research and automation providers as optional capabilities. The business must remain operable in mock/offline mode and must not become coupled to one provider.
+ZOVRENA may use external research and automation providers as optional capabilities. The business must remain operable in mock/offline mode and must not become coupled to one provider.
 
 ## Provider roles
 
