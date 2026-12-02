@@ -8,7 +8,7 @@ class Default(WorkerEntrypoint):
         if request.method == "GET" and path.endswith("/health"):
             return Response.json(
                 {
-                    "service": "sovriva-api",
+                    "service": "zovrena-api",
                     "status": "ok",
                     "mode": "foundation",
                     "provider_mode": "mock",
@@ -19,7 +19,7 @@ class Default(WorkerEntrypoint):
         if request.method == "GET" and path.endswith("/api/v1/meta"):
             return Response.json(
                 {
-                    "product": "SOVRIVA",
+                    "product": "ZOVRENA",
                     "platform": "Agentic Multi-Category Commerce",
                     "api_version": "v1",
                     "authentication": "not_configured",
