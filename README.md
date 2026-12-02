@@ -36,6 +36,7 @@ This repository is the implementation home for the SOVRIVA commerce platform and
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Cloudflare/LangGraph runtime compatibility](docs/RUNTIME_COMPATIBILITY.md)
+- [Clerk authentication integration](docs/CLERK_INTEGRATION.md)
 - [Provider policy](docs/PROVIDER_POLICY.md)
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Security and approvals](docs/SECURITY_AND_APPROVALS.md)
