@@ -1,5 +1,5 @@
 -- SOVRIVA commerce core, initial schema.
--- D1/SQLite compatible. Apply only to a new development database first.
+-- D1/SQLite compatible. Apply to a development database before any production rollout.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE workspaces (
@@ -23,19 +23,21 @@ CREATE TABLE workspace_members (
 CREATE TABLE categories (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  parent_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+  parent_id TEXT,
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
   slug TEXT NOT NULL CHECK (length(trim(slug)) BETWEEN 1 AND 100),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  UNIQUE (workspace_id, slug)
+  UNIQUE (workspace_id, id),
+  UNIQUE (workspace_id, slug),
+  FOREIGN KEY (workspace_id, parent_id) REFERENCES categories(workspace_id, id) ON DELETE RESTRICT
 );
 
 CREATE TABLE suppliers (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 160),
-  country_code TEXT,
+  country_code TEXT CHECK (country_code IS NULL OR length(country_code) = 2),
   contact_email TEXT,
   website_url TEXT,
   fulfillment_model TEXT NOT NULL DEFAULT 'supplier_direct'
@@ -43,17 +45,18 @@ CREATE TABLE suppliers (
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'under_review', 'approved', 'paused', 'rejected')),
   terms_reviewed_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (workspace_id, id)
 );
 
 CREATE TABLE products (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+  category_id TEXT,
   title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 240),
   slug TEXT NOT NULL CHECK (length(trim(slug)) BETWEEN 1 AND 240),
   description TEXT NOT NULL DEFAULT '',
-  currency TEXT NOT NULL DEFAULT 'IDR' CHECK (currency = 'IDR'),
+  currency TEXT NOT NULL DEFAULT 'IDR' CHECK (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   status TEXT NOT NULL DEFAULT 'candidate'
     CHECK (status IN ('candidate', 'researching', 'review', 'approved', 'published', 'paused', 'rejected')),
   evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json)),
@@ -62,25 +65,29 @@ CREATE TABLE products (
   approved_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  UNIQUE (workspace_id, slug)
+  UNIQUE (workspace_id, id),
+  UNIQUE (workspace_id, slug),
+  FOREIGN KEY (workspace_id, category_id) REFERENCES categories(workspace_id, id) ON DELETE RESTRICT
 );
 
 CREATE TABLE supplier_offers (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-  supplier_id TEXT NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+  product_id TEXT NOT NULL,
+  supplier_id TEXT NOT NULL,
   supplier_sku TEXT,
   supplier_cost_minor INTEGER NOT NULL CHECK (supplier_cost_minor >= 0),
   shipping_cost_minor INTEGER NOT NULL DEFAULT 0 CHECK (shipping_cost_minor >= 0),
-  currency TEXT NOT NULL DEFAULT 'IDR' CHECK (currency = 'IDR'),
+  currency TEXT NOT NULL DEFAULT 'IDR' CHECK (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   stock_quantity INTEGER CHECK (stock_quantity IS NULL OR stock_quantity >= 0),
   lead_time_days INTEGER CHECK (lead_time_days IS NULL OR lead_time_days >= 0),
   source_url TEXT,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'review', 'approved', 'paused', 'rejected')),
   checked_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  FOREIGN KEY (workspace_id, product_id) REFERENCES products(workspace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace_id, supplier_id) REFERENCES suppliers(workspace_id, id) ON DELETE RESTRICT
 );
 
 CREATE TABLE approval_requests (
@@ -113,9 +120,9 @@ CREATE INDEX idx_workspace_members_user ON workspace_members(clerk_user_id, stat
 CREATE INDEX idx_categories_workspace_status ON categories(workspace_id, status);
 CREATE INDEX idx_suppliers_workspace_status ON suppliers(workspace_id, status);
 CREATE INDEX idx_products_workspace_status ON products(workspace_id, status);
-CREATE INDEX idx_products_category ON products(category_id);
-CREATE INDEX idx_offers_product_status ON supplier_offers(product_id, status);
-CREATE INDEX idx_offers_supplier_status ON supplier_offers(supplier_id, status);
+CREATE INDEX idx_products_category ON products(workspace_id, category_id);
+CREATE INDEX idx_offers_product_status ON supplier_offers(workspace_id, product_id, status);
+CREATE INDEX idx_offers_supplier_status ON supplier_offers(workspace_id, supplier_id, status);
 CREATE INDEX idx_approvals_workspace_status ON approval_requests(workspace_id, status, created_at);
 CREATE INDEX idx_audit_workspace_created ON audit_events(workspace_id, created_at);
 CREATE INDEX idx_audit_correlation ON audit_events(correlation_id);
