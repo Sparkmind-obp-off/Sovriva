@@ -1,1 +1,0 @@
-"""Commerce domain primitives."""
