@@ -36,6 +36,8 @@ This repository is the implementation home for the ZOVRENA commerce platform and
 
 ## Start here
 
+- [Brand decision and naming record](docs/BRAND_IDENTITY.md)
+
 - [Architecture](docs/ARCHITECTURE.md)
 - [Cloudflare/LangGraph runtime compatibility](docs/RUNTIME_COMPATIBILITY.md)
 - [Clerk authentication integration](docs/CLERK_INTEGRATION.md)
