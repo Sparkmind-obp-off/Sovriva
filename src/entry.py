@@ -6,7 +6,7 @@ operations console are served from the same origin so session tokens carry
 this origin as ``azp``.
 """
 import json
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from workers import Response, WorkerEntrypoint
 
@@ -15,7 +15,8 @@ from zovrena.infra.db import D1Database
 from zovrena.security.clerk import JwksCache
 from zovrena.web.pages import render_page
 
-ENV_KEYS = ("APP_ENV", "CLERK_PUBLISHABLE_KEY", "CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "OWNER_CLERK_USER_IDS")
+ENV_KEYS = ("APP_ENV", "CLERK_PUBLISHABLE_KEY", "CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "OWNER_CLERK_USER_IDS",
+            "STOREFRONT_WORKSPACE_ID")
 
 # Per-isolate JWKS caches survive across requests handled by the same isolate.
 _JWKS_CACHES: dict[str, JwksCache] = {}
@@ -61,7 +62,9 @@ def _headers(request) -> dict:
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
-        path = urlsplit(request.url).path
+        parts = urlsplit(request.url)
+        path = parts.path
+        query = dict(parse_qsl(parts.query)[:20])
         method = str(request.method).upper()
 
         page = render_page(method, path)
@@ -73,7 +76,7 @@ class Default(WorkerEntrypoint):
         if method in ("POST", "PATCH", "PUT"):
             body = (await request.text()).encode("utf-8")
         app = App(db=D1Database(self.env.DB), env=_env_dict(self.env), jwks_cache_factory=_jwks_cache)
-        result = await app.handle(HttpRequest(method=method, path=path, headers=_headers(request), body=body))
+        result = await app.handle(HttpRequest(method=method, path=path, headers=_headers(request), body=body, query=query))
         headers = {**result.headers}
         if result.body is None:
             return Response("", status=result.status, headers=headers)

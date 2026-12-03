@@ -15,7 +15,7 @@ from zovrena.http.app import App, HttpRequest
 from zovrena.infra.db import SqliteDatabase
 from zovrena.security.clerk import JwksCache
 
-MIGRATION = Path(__file__).parents[1] / "migrations" / "0001_commerce_core.sql"
+MIGRATIONS = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
 OWNER, ADMIN, OPERATOR, ANALYST, OUTSIDER = "user_owner", "user_admin", "user_operator", "user_analyst", "user_outsider"
 
 
@@ -41,7 +41,8 @@ class ApiTestCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.executescript(MIGRATION.read_text())
+        for migration in MIGRATIONS:
+            self.conn.executescript(migration.read_text())
         self.db = SqliteDatabase(self.conn)
         self.fetcher = StaticFetcher()
         self.app = self.make_app()

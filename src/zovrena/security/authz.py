@@ -1,35 +1,47 @@
 """Workspace role-based authorization (deterministic, server-side only).
 
-Operational roles (Phase 1): owner, admin, operator, analyst (read-only).
-The ``customer`` role exists in the schema for storefront use and grants no
-operations permissions.
+Operational roles: owner, admin, operator, analyst (read-only).
+Customers are not workspace members: storefront access is scoped by the
+verified Clerk user id on their own orders/profile only.
 """
 from __future__ import annotations
 
 OPERATIONS_ROLES = ("owner", "admin", "operator", "analyst")
 
+_READ = {"workspace.read", "catalog.read", "suppliers.read", "research.read", "orders.read",
+         "agents.read", "approvals.read", "pricing.calculate", "dashboard.read"}
+_OPERATE = _READ | {"catalog.write", "suppliers.write", "research.run", "agents.run", "orders.manage",
+                    "fulfillment.manage", "approvals.request"}
+_ADMIN = _OPERATE | {"members.read", "members.manage", "audit.read", "payments.record",
+                     "approvals.decide", "settings.read"}
+_OWNER = _ADMIN | {"members.grant_privileged", "approvals.decide_financial", "settings.write"}
+
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    "owner": frozenset({"workspace.read", "catalog.read", "members.read", "members.manage", "audit.read",
-                        "members.grant_privileged"}),
-    "admin": frozenset({"workspace.read", "catalog.read", "members.read", "members.manage", "audit.read"}),
-    "operator": frozenset({"workspace.read", "catalog.read"}),
-    "analyst": frozenset({"workspace.read", "catalog.read"}),
+    "owner": frozenset(_OWNER),
+    "admin": frozenset(_ADMIN),
+    "operator": frozenset(_OPERATE),
+    "analyst": frozenset(_READ),
     "customer": frozenset(),
 }
 
 PRIVILEGED_ROLES = frozenset({"owner", "admin"})
+
+# Approval action types whose decision is owner-only (money or public commitments).
+FINANCIAL_ACTIONS = frozenset({"price_change", "refund", "product_publication"})
 
 
 def has_permission(role: str, permission: str) -> bool:
     return permission in ROLE_PERMISSIONS.get(role, frozenset())
 
 
-def can_manage_member(actor_role: str, target_current_role: str | None, target_new_role: str | None) -> bool:
-    """Whether actor may create/modify a membership.
+def can_decide(role: str, action_type: str) -> bool:
+    if action_type in FINANCIAL_ACTIONS:
+        return has_permission(role, "approvals.decide_financial")
+    return has_permission(role, "approvals.decide")
 
-    Owners may manage anyone. Admins may only manage operator/analyst members
-    and may only assign operator/analyst roles.
-    """
+
+def can_manage_member(actor_role: str, target_current_role: str | None, target_new_role: str | None) -> bool:
+    """Owners may manage anyone. Admins may only manage and assign operator/analyst."""
     if not has_permission(actor_role, "members.manage"):
         return False
     if has_permission(actor_role, "members.grant_privileged"):

@@ -43,54 +43,12 @@ WS_ROUTE = re.compile(r"^/api/v1/workspaces/(?P<ws>[A-Za-z0-9_-]{1,64})(?P<rest>
 LIST_LIMIT = 100
 
 
-@dataclass
-class HttpRequest:
-    method: str
-    path: str
-    headers: Mapping[str, str] = field(default_factory=dict)
-    body: bytes | None = None
+from .base import ApiError, Context, HttpRequest, HttpResponse, Membership, new_id, now_iso  # noqa: F401
+from .ops import OpsMixin
+from .store import StoreMixin
 
 
-@dataclass
-class HttpResponse:
-    status: int
-    body: Any
-    headers: dict[str, str] = field(default_factory=dict)
-
-    def encoded(self) -> str:
-        return json.dumps(self.body, separators=(",", ":"), ensure_ascii=False)
-
-
-class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: dict | None = None):
-        super().__init__(code)
-        self.status, self.code, self.message, self.details = status, code, message, details or {}
-
-
-def new_id(prefix: str) -> str:
-    return f"{prefix}_{int(time.time() * 1000):012x}{secrets.token_hex(6)}"
-
-
-def now_iso() -> str:
-    t = time.time()
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int((t % 1) * 1000):03d}Z"
-
-
-@dataclass
-class Context:
-    request: HttpRequest
-    correlation_id: str
-    principal: Principal | None = None
-
-
-@dataclass
-class Membership:
-    workspace_id: str
-    user_id: str
-    role: str
-
-
-class App:
+class App(OpsMixin, StoreMixin):
     def __init__(self, *, db: Database, env: Mapping[str, Any],
                  jwks_cache_factory: Callable[[str], JwksCache]):
         self.db = db
@@ -132,7 +90,7 @@ class App:
             return {"Vary": "Origin"}
         return {
             "Access-Control-Allow-Origin": origin.rstrip("/"),
-            "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, OPTIONS",
             "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Correlation-Id, Idempotency-Key",
             "Access-Control-Expose-Headers": "X-Correlation-Id",
             "Access-Control-Max-Age": "600",
@@ -152,6 +110,12 @@ class App:
         if path == "/api/v1/workspaces" and method == "POST":
             return await self.create_workspace(ctx, await self.authenticate(ctx))
 
+        if path.startswith("/api/v1/store/"):
+            response = await self.store_route(ctx, method, path)
+            if response is not None:
+                return response
+            raise ApiError(404, "resource.not_found", "Resource tidak ditemukan.")
+
         match = WS_ROUTE.match(path)
         if match:
             principal = await self.authenticate(ctx)
@@ -164,9 +128,6 @@ class App:
         if rest == "" and method == "GET":
             await self.require(ctx, m, "workspace.read")
             return await self.get_workspace(m)
-        if rest in ("/products", "/suppliers", "/categories") and method == "GET":
-            await self.require(ctx, m, "catalog.read")
-            return await self.list_catalog(m, rest[1:])
         if rest == "/members" and method == "GET":
             await self.require(ctx, m, "members.read")
             return await self.list_members(m)
@@ -180,6 +141,9 @@ class App:
         if rest == "/audit-events" and method == "GET":
             await self.require(ctx, m, "audit.read")
             return await self.list_audit(m)
+        response = await self.ops_route(ctx, m, method, rest)
+        if response is not None:
+            return response
         raise ApiError(404, "resource.not_found", "Resource tidak ditemukan.")
 
     # ---------------------------------------------------------- public routes
@@ -192,15 +156,17 @@ class App:
                 "AND name NOT LIKE '_cf_%'")
         except Exception:
             return HttpResponse(503, {**base, "status": "degraded", "database": "unavailable"})
-        missing = sorted(EXPECTED_TABLES - {r["name"] for r in rows})
+        names = {r["name"] for r in rows}
+        missing = sorted(EXPECTED_TABLES - names)
         if missing:
             return HttpResponse(503, {**base, "status": "degraded", "database": "connected", "missing_tables": missing})
-        return HttpResponse(200, {**base, "status": "ok", "database": "connected", "schema": "0001_commerce_core"})
+        return HttpResponse(200, {**base, "status": "ok", "database": "connected", "schema": "0002_commerce_os" if "orders" in names else "0001_commerce_core"})
 
     def meta(self) -> dict:
         return {"product": "ZOVRENA", "platform": "Agentic Multi-Category Commerce", "api_version": "v1",
                 "authentication": "clerk", "authentication_ready": self._config is not None,
-                "provider_mode": "mock"}
+                "provider_mode": "mock", "payment_mode": "manual", "agent_engine": "langgraph",
+                "storefront_configured": bool(str(self.env.get("STOREFRONT_WORKSPACE_ID") or "").strip())}
 
     def auth_config(self) -> HttpResponse:
         if not self._config:
