@@ -123,24 +123,47 @@ def _rating(data: dict, key: str) -> int:
 
 
 # ======================================================= product_research (A)
-async def pr_validate(state: dict, deps: Deps) -> dict:
-    data = state["input"]
-    clean = {
-        "title": _req_text(data, "title"),
-        "keyword": (data.get("keyword") or data.get("title") or "").strip()[:120],
-        "category": (data.get("category") or "").strip()[:100],
-        "target_price_minor": _opt_int(data, "target_price_minor", 1),
-        "supplier_cost_minor": _opt_int(data, "supplier_cost_minor"),
-        "shipping_cost_minor": _opt_int(data, "shipping_cost_minor") or 0,
-        "supplier_id": data.get("supplier_id") if isinstance(data.get("supplier_id"), str) else None,
-        "ratings": {k: _rating(data.get("ratings") or {}, k) for k in
-                    ("demand_signal", "competition_pressure", "margin_potential", "shipping_risk", "return_risk")},
-        "compliance_flags": _opt_int(data, "compliance_flags", 0, 50) or 0,
-    }
+def _opt_text(data: dict, key: str, max_len: int) -> str:
+    value = data.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise WorkflowInputError(f"{key}_invalid")
+    return value.strip()[:max_len]
+
+
+def _evidence(data: dict) -> list:
     evidence = data.get("evidence") or []
     if not isinstance(evidence, list) or len(evidence) > 20:
         raise WorkflowInputError("evidence_invalid")
-    clean["evidence"] = evidence
+    for item in evidence:
+        if not isinstance(item, dict) or not isinstance(item.get("note", ""), (str, type(None))):
+            raise WorkflowInputError("evidence_invalid")
+    return evidence
+
+
+async def pr_validate(state: dict, deps: Deps) -> dict:
+    data = state["input"]
+    supplier_id = data.get("supplier_id")
+    if supplier_id is not None and not isinstance(supplier_id, str):
+        raise WorkflowInputError("supplier_id_invalid")
+    ratings = data.get("ratings") or {}
+    if not isinstance(ratings, dict):
+        raise WorkflowInputError("ratings_invalid")
+    title = _req_text(data, "title")
+    clean = {
+        "title": title,
+        "keyword": _opt_text(data, "keyword", 120) or title[:120],
+        "category": _opt_text(data, "category", 100),
+        "target_price_minor": _opt_int(data, "target_price_minor", 1),
+        "supplier_cost_minor": _opt_int(data, "supplier_cost_minor"),
+        "shipping_cost_minor": _opt_int(data, "shipping_cost_minor") or 0,
+        "supplier_id": supplier_id or None,
+        "ratings": {k: _rating(ratings, k) for k in
+                    ("demand_signal", "competition_pressure", "margin_potential", "shipping_risk", "return_risk")},
+        "compliance_flags": _opt_int(data, "compliance_flags", 0, 50) or 0,
+        "evidence": _evidence(data),
+    }
     return {"clean": clean}
 
 

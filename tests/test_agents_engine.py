@@ -68,6 +68,16 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r["error"], "title_required")
         self.assertEqual(len(r["checkpoints"]), 1)
 
+    async def test_wrongly_typed_optional_fields_are_terminal_input_errors(self):
+        # Found by the Pyodide E2E: these used to raise TypeError/AttributeError (node_failed:*).
+        cases = {"keyword": ({"keyword": 5}, "keyword_invalid"), "category": ({"category": ["x"]}, "category_invalid"),
+                 "note": ({"evidence": [{"url": "https://example.com/a", "note": 123}]}, "evidence_invalid"),
+                 "supplier_id": ({"supplier_id": 7}, "supplier_id_invalid"), "ratings": ({"ratings": [1]}, "ratings_invalid")}
+        for name, (extra, code) in cases.items():
+            with self.subTest(name):
+                r = await run_workflow("product_research", {**RESEARCH, **extra}, deps())
+                self.assertEqual((r["status"], r["error"]), ("failed", code))
+
     async def test_undeclared_tool_is_denied(self):
         r = await run_workflow("product_research", RESEARCH, deps(allowed=["supplier_read"]))
         self.assertEqual(r["status"], "failed")
