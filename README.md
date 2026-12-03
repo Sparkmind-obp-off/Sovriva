@@ -46,6 +46,10 @@ This repository is the implementation home for the ZOVRENA commerce platform and
 - [Delivery roadmap](docs/ROADMAP.md)
 - [Security and approvals](docs/SECURITY_AND_APPROVALS.md)
 
+## Phase 1 (Clerk authentication)
+
+See [docs/23_IMPLEMENTATION_HANDOFF/PHASE1_CLERK_AUTH.md](docs/23_IMPLEMENTATION_HANDOFF/PHASE1_CLERK_AUTH.md): RS256 Clerk session verification in the Python Worker, workspace RBAC, audit, Ops console (`/sign-in`, `/app`). Run tests with `python3 -m pytest -q`.
+
 ## Current implementation status
 
 This repository is being initialized. The first milestone is an auditable architecture and a mock-only vertical slice, not a production commerce launch. See the roadmap for acceptance criteria.

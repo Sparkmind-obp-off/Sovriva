@@ -1,82 +1,81 @@
+"""Cloudflare Python Worker entrypoint for zovrena-api.
+
+Thin adapter: converts the Workers request into ``HttpRequest``, delegates to
+the runtime-independent ``App`` and renders the response. Web pages for the
+operations console are served from the same origin so session tokens carry
+this origin as ``azp``.
+"""
+import json
 from urllib.parse import urlsplit
 
 from workers import Response, WorkerEntrypoint
 
+from zovrena.http.app import App, HttpRequest
+from zovrena.infra.db import D1Database
+from zovrena.security.clerk import JwksCache
+from zovrena.web.pages import render_page
 
-EXPECTED_TABLES = {
-    "workspaces",
-    "workspace_members",
-    "categories",
-    "suppliers",
-    "products",
-    "supplier_offers",
-    "approval_requests",
-    "audit_events",
-}
+ENV_KEYS = ("APP_ENV", "CLERK_PUBLISHABLE_KEY", "CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "OWNER_CLERK_USER_IDS")
+
+# Per-isolate JWKS caches survive across requests handled by the same isolate.
+_JWKS_CACHES: dict[str, JwksCache] = {}
+
+
+async def _fetch_json(url: str):
+    import js  # type: ignore
+
+    response = await js.fetch(url, headers=js.Object.fromEntries([["Accept", "application/json"]]))
+    if not response.ok:
+        raise RuntimeError(f"jwks_http_{response.status}")
+    return json.loads(str(await response.text()))
+
+
+def _jwks_cache(url: str) -> JwksCache:
+    cache = _JWKS_CACHES.get(url)
+    if cache is None:
+        cache = _JWKS_CACHES[url] = JwksCache(url, _fetch_json)
+    return cache
+
+
+def _env_dict(env) -> dict:
+    values = {}
+    for key in ENV_KEYS:
+        value = getattr(env, key, None)
+        if value is not None:
+            values[key] = str(value)
+    return values
+
+
+def _headers(request) -> dict:
+    result = {}
+    try:
+        for key, value in request.headers.items():
+            result[str(key).lower()] = str(value)
+    except AttributeError:  # JsProxy Headers fallback
+        import js  # type: ignore
+
+        for key, value in js.Array["from"](request.headers.entries()).to_py():
+            result[str(key).lower()] = str(value)
+    return result
 
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlsplit(request.url).path
+        method = str(request.method).upper()
 
-        if request.method == "GET" and path == "/health":
-            try:
-                result = await self.env.DB.prepare(
-                    "SELECT name FROM sqlite_master "
-                    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
-                    "AND name NOT LIKE '_cf_%'"
-                ).all()
-                actual_tables = {row["name"] for row in result.results}
-                missing_tables = sorted(EXPECTED_TABLES - actual_tables)
-                if missing_tables:
-                    return Response.json(
-                        {
-                            "service": "zovrena-api",
-                            "status": "degraded",
-                            "database": "connected",
-                            "missing_tables": missing_tables,
-                            "provider_mode": "mock",
-                        },
-                        status=503,
-                        headers={"Cache-Control": "no-store"},
-                    )
-                return Response.json(
-                    {
-                        "service": "zovrena-api",
-                        "status": "ok",
-                        "database": "connected",
-                        "schema": "0001_commerce_core",
-                        "provider_mode": "mock",
-                    },
-                    headers={"Cache-Control": "no-store"},
-                )
-            except Exception:
-                return Response.json(
-                    {
-                        "service": "zovrena-api",
-                        "status": "degraded",
-                        "database": "unavailable",
-                        "provider_mode": "mock",
-                    },
-                    status=503,
-                    headers={"Cache-Control": "no-store"},
-                )
+        page = render_page(method, path)
+        if page is not None:
+            status, content_type, body, extra = page
+            return Response(body, status=status, headers={"Content-Type": content_type, **extra})
 
-        if request.method == "GET" and path == "/api/v1/meta":
-            return Response.json(
-                {
-                    "product": "ZOVRENA",
-                    "platform": "Agentic Multi-Category Commerce",
-                    "api_version": "v1",
-                    "authentication": "not_configured",
-                    "database": "zovrena-production",
-                    "provider_mode": "mock",
-                },
-                headers={"Cache-Control": "no-store"},
-            )
-
-        return Response.json(
-            {"error": "not_found"},
-            status=404,
-            headers={"Cache-Control": "no-store"},
-        )
+        body = None
+        if method in ("POST", "PATCH", "PUT"):
+            body = (await request.text()).encode("utf-8")
+        app = App(db=D1Database(self.env.DB), env=_env_dict(self.env), jwks_cache_factory=_jwks_cache)
+        result = await app.handle(HttpRequest(method=method, path=path, headers=_headers(request), body=body))
+        headers = {**result.headers}
+        if result.body is None:
+            return Response("", status=result.status, headers=headers)
+        headers["Content-Type"] = "application/json; charset=utf-8"
+        return Response(result.encoded(), status=result.status, headers=headers)
