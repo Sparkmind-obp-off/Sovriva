@@ -130,3 +130,20 @@ Method: BYOK, `uv run pywrangler deploy` (workers-py 1.17.9, wrangler 4.170.0), 
 
 ### Guardrails
 No paid resource, billing change, DNS change, supplier contact, payment, refund or marketplace action was made. No production business data was seeded. `OWNER_CLERK_USER_IDS` stays empty. `STOREFRONT_WORKSPACE_ID` is not set.
+
+## Release 2 — 2026-12-03 (agent hardening + real providers)
+- Git: `main` fast-forwarded to `d8e70f4`, then `5226256` (PROVIDERS_LIVE_ENABLED var).
+- Backup before migration: `wrangler d1 export --remote` → `zovrena-production-pre-release2-20261203T155148Z.sql`
+  (21 tables, migrations 0001–0002, restore into SQLite verified; kept in the operator sandbox, not in git).
+- Remote migrations applied: `0003_agent_checkpoints.sql`, `0004_provider_operations.sql` (additive only).
+  Production data before migration: 0 workspaces / 0 products / 0 orders (nothing to lose; unchanged).
+- Deploy: `uv run pywrangler deploy` (wrangler 4.170.0) → version `091680fd-9e3f-4b2f-8aa0-e6a238abd912`;
+  secrets added afterwards (each `secret put` creates a version) → current `6e8f276c-af8a-404e-ba03-883f5f9dca28`.
+  Bundle 22,454 KiB / gzip 5,342 KiB, startup 1,849 ms.
+- Worker secrets (names only): TINYFISH_API_KEY, TAVILY_API_KEY, FIRECRAWL_API_KEY, OPS_VERIFY_TOKEN.
+- Production checks: `/health` ok (schema 0004, provider_mode live); storefront/console pages 200; `/api/v1/me` and
+  workspace routes 401 without token; internal verify 404 without token; CSP/HSTS/nosniff headers present.
+- Live provider verification against production (via token-protected verify endpoint, persisted in `provider_calls`):
+  tinyfish_search ok 473 ms · tavily ok 474 ms · tinyfish_fetch ok 506 ms · firecrawl ok 685 ms · serpapi denied (no key).
+- Rollback: `npx wrangler rollback da6d0b80-23a4-4754-8c3d-2d1924faaaa2` (previous code ignores the additive tables/columns).
+  Kill switch without redeploy of code: set var `PROVIDERS_KILL_SWITCH=true` or disable a provider in /app/providers.
