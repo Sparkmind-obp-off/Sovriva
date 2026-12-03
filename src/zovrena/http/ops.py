@@ -26,6 +26,7 @@ ID = r"(?P<id>[A-Za-z0-9_-]{1,64})"
 SUB = r"(?P<sub>[A-Za-z0-9_-]{1,64})"
 WF = r"(?P<wf>[a-z_]{1,64})"
 LIMIT = 200
+IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 PRODUCT_LIST_COLS = ("id", "title", "slug", "status", "category_id", "currency", "price_minor", "compare_at_minor",
                      "image_url", "featured", "archived_at", "compliance_flags", "created_at", "updated_at")
 SETTINGS_INT = {"margin_floor_bps": (0, 10000), "marketplace_fee_bps": (0, 10000), "payment_fee_bps": (0, 10000),
@@ -91,6 +92,7 @@ class OpsMixin:
             ("POST", rf"/agents/{WF}/runs", "agents.run", self.ops_agent_run),
             ("GET", r"/agent-runs", "agents.read", self.ops_agent_runs),
             ("GET", rf"/agent-runs/{ID}", "agents.read", self.ops_agent_run_get),
+            ("POST", rf"/agent-runs/{ID}/resume", "agents.run", self.ops_agent_run_resume),
             ("GET", r"/research", "research.read", self.ops_research),
             ("GET", rf"/research/{ID}", "research.read", self.ops_research_get),
             ("GET", r"/providers", "agents.read", self.ops_providers),
@@ -766,32 +768,13 @@ class OpsMixin:
                 for wid, wf in WORKFLOWS.items()]
         return self._ok(data, agents_enabled=bool(settings["agents_enabled"]))
 
-    async def ops_agent_run(self, ctx, m, wf):
-        ws = m.workspace_id
-        if wf not in WORKFLOWS:
-            raise ApiError(404, "resource.not_found", "Workflow tidak ditemukan.")
-        settings = await load_settings(self.db, ws)
-        if not settings["agents_enabled"]:
-            raise ApiError(409, "agents.disabled", "Agen dinonaktifkan di pengaturan workspace.")
-        body = self.json_body(ctx)
-        payload = body.get("input", {})
-        if not isinstance(payload, dict):
-            raise self.invalid([{"field": "input", "code": "object_required"}])
-        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools), tools=self._agent_tools(ws, settings), settings=settings)
-        result = await run_workflow(wf, payload, deps)
-        run_id = new_id("run")
-        stmts = [_insert("agent_runs", {
-            "id": run_id, "workspace_id": ws, "workflow_id": wf, "status": result["status"], "engine": "langgraph",
-            "input_json": _clip(payload), "output_json": _clip(result["output"]), "tools_json": _dumps(result["tools"]),
-            "error": result["error"], "started_by": self._actor(ctx), "correlation_id": ctx.correlation_id,
-            "duration_ms": result["duration_ms"], "ended_at": now_iso()})]
-        for cp in result["checkpoints"]:
-            stmts.append(_insert("agent_checkpoints", {
-                "id": new_id("ckp"), "run_id": run_id, "workspace_id": ws, "step": cp["step"], "node": cp["node"],
-                "state_json": _clip({"status": cp["status"], **cp["state"]}, 8000)}))
-        extra = {}
+    def _run_effects(self, ctx, ws, wf, run_id, payload, result) -> tuple[list, dict]:
+        """Consequential records for a finished run (never for failed/paused runs)."""
+        stmts, extra = [], {}
+        if result["status"] not in ("completed", "awaiting_approval"):
+            return stmts, extra
         out = result["output"]
-        if wf == "product_research" and result["status"] != "failed":
+        if wf == "product_research":
             clean = result["state"].get("clean", {})
             rid = new_id("rsr")
             stmts.append(_insert("research_records", {
@@ -808,18 +791,133 @@ class OpsMixin:
                 "shipping_cost_minor": clean.get("shipping_cost_minor")}, "medium")
             stmts.append(stmt)
             extra = {"research_id": rid, "approval_id": aid}
-        if wf == "supplier_evaluation" and result["status"] != "failed":
+        if wf == "supplier_evaluation":
             evaluation = out["evaluation"]
             stmts.append(("UPDATE suppliers SET evaluation_json = ?, reliability_score = ?, status = CASE WHEN status = 'draft' "
                           "THEN 'under_review' ELSE status END, updated_at = ? WHERE workspace_id = ? AND id = ?",
                           (_clip(evaluation), evaluation["score"], now_iso(), ws, payload.get("supplier_id"))))
-        stmts.append(self.audit_statement(ctx, ws, "agent.run", "agent_run", run_id,
-                                          {"workflow": wf, "status": result["status"], "error": result["error"]}))
-        await self.db.batch(stmts)
-        return self._ok({"run_id": run_id, "workflow_id": wf, "engine": "langgraph", "status": result["status"],
-                         "output": out, "error": result["error"], "tools": result["tools"],
+        return stmts, extra
+
+    @staticmethod
+    def _checkpoint_rows(run_id, ws, result) -> list:
+        return [_insert("agent_checkpoints", {
+            "id": new_id("ckp"), "run_id": run_id, "workspace_id": ws, "step": cp["step"], "node": cp["node"],
+            "state_json": _clip({"status": cp["status"], **cp["state"]}, 8000)}) for cp in result["checkpoints"]]
+
+    @staticmethod
+    def _flush_checkpoint(saver, thread_id, result) -> list:
+        """Native checkpoint statements; an oversized checkpoint downgrades to non-resumable."""
+        from ..agents.checkpoint import CheckpointError
+
+        try:
+            return saver.flush_statements(thread_id) if result["resumable"] else saver.clear_statements(thread_id)
+        except CheckpointError as exc:
+            print(f"checkpoint_not_persisted {thread_id} {type(exc).__name__}")
+            result["resumable"], result["next"] = False, []
+            return saver.clear_statements(thread_id)
+
+    def _run_response(self, run_id, wf, result, extra, status=201, **more):
+        return self._ok({"run_id": run_id, "thread_id": run_id, "workflow_id": wf, "engine": "langgraph",
+                         "status": result["status"], "output": result["output"], "error": result["error"],
+                         "tools": result["tools"], "resumable": result["resumable"], "next": result["next"],
                          "checkpoints": [{k: c[k] for k in ("step", "node", "status")} for c in result["checkpoints"]],
-                         "duration_ms": result["duration_ms"], **extra}, 201)
+                         "duration_ms": result["duration_ms"], **extra, **more}, status)
+
+    async def _replay_run(self, ws, key):
+        row = await self.db.first(
+            "SELECT id, workflow_id, status, error, resumable, next_nodes_json, output_json FROM agent_runs "
+            "WHERE workspace_id = ? AND idempotency_key = ?", (ws, key))
+        if not row:
+            return None
+        return self._ok({"run_id": row["id"], "thread_id": row["id"], "workflow_id": row["workflow_id"],
+                         "engine": "langgraph", "status": row["status"], "error": row["error"],
+                         "output": _loads(row["output_json"], {}), "resumable": bool(row["resumable"]),
+                         "next": _loads(row["next_nodes_json"], []), "replayed": True})
+
+    async def ops_agent_run(self, ctx, m, wf):
+        from ..agents.checkpoint import D1CheckpointSaver
+
+        ws = m.workspace_id
+        if wf not in WORKFLOWS:
+            raise ApiError(404, "resource.not_found", "Workflow tidak ditemukan.")
+        settings = await load_settings(self.db, ws)
+        if not settings["agents_enabled"]:
+            raise ApiError(409, "agents.disabled", "Agen dinonaktifkan di pengaturan workspace.")
+        key = ctx.request.headers.get("idempotency-key")
+        if key is not None and not IDEMPOTENCY_RE.match(key):
+            raise self.invalid([{"field": "Idempotency-Key", "code": "invalid_format"}])
+        body = self.json_body(ctx)
+        payload = body.get("input", {})
+        if not isinstance(payload, dict):
+            raise self.invalid([{"field": "input", "code": "object_required"}])
+        if key and (replay := await self._replay_run(ws, key)):
+            return replay
+        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools), tools=self._agent_tools(ws, settings), settings=settings)
+        run_id = new_id("run")
+        saver = D1CheckpointSaver(self.db, ws)
+        result = await run_workflow(wf, payload, deps, saver=saver, thread_id=run_id)
+        checkpoint_stmts = self._flush_checkpoint(saver, run_id, result)
+        stmts = [_insert("agent_runs", {
+            "id": run_id, "workspace_id": ws, "workflow_id": wf, "status": result["status"], "engine": "langgraph",
+            "input_json": _clip(payload), "output_json": _clip(result["output"]), "tools_json": _dumps(result["tools"]),
+            "error": result["error"], "started_by": self._actor(ctx), "correlation_id": ctx.correlation_id,
+            "duration_ms": result["duration_ms"], "ended_at": now_iso(), "thread_id": run_id, "idempotency_key": key,
+            "resumable": int(result["resumable"]), "next_nodes_json": _dumps(result["next"])})]
+        stmts += self._checkpoint_rows(run_id, ws, result) + checkpoint_stmts
+        effects, extra = self._run_effects(ctx, ws, wf, run_id, payload, result)
+        stmts += effects
+        stmts.append(self.audit_statement(ctx, ws, "agent.run", "agent_run", run_id,
+                                          {"workflow": wf, "status": result["status"], "error": result["error"],
+                                           "resumable": result["resumable"]}))
+        try:
+            await self.db.batch(stmts)
+        except ConstraintViolation:
+            if key and (replay := await self._replay_run(ws, key)):  # concurrent duplicate lost the race
+                return replay
+            raise
+        return self._run_response(run_id, wf, result, extra)
+
+    async def ops_agent_run_resume(self, ctx, m, id):
+        from ..agents.checkpoint import CheckpointError, D1CheckpointSaver
+
+        ws = m.workspace_id
+        run = await self._row("SELECT * FROM agent_runs WHERE workspace_id = ? AND id = ?", (ws, id), "Run")
+        settings = await load_settings(self.db, ws)
+        if not settings["agents_enabled"]:
+            raise ApiError(409, "agents.disabled", "Agen dinonaktifkan di pengaturan workspace.")
+        wf = run["workflow_id"]
+        if wf not in WORKFLOWS or not run.get("resumable") or not run.get("thread_id"):
+            raise ApiError(409, "agents.not_resumable", "Run ini tidak dapat dilanjutkan.")
+        last = await self.db.first("SELECT MAX(step) AS step FROM agent_checkpoints WHERE workspace_id = ? AND run_id = ?",
+                                   (ws, id))
+        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools), tools=self._agent_tools(ws, settings), settings=settings)
+        saver = D1CheckpointSaver(self.db, ws)
+        try:
+            result = await run_workflow(wf, None, deps, saver=saver, thread_id=run["thread_id"], resume=True,
+                                        step_offset=int((last or {}).get("step") or 0))
+        except CheckpointError:
+            raise ApiError(409, "agents.not_resumable", "Run ini tidak dapat dilanjutkan.")
+        payload = _loads(run["input_json"], {})
+        checkpoint_stmts = self._flush_checkpoint(saver, run["thread_id"], result)
+        resume_count = int(run.get("resume_count") or 0) + 1
+        stmts = [("UPDATE agent_runs SET status = ?, output_json = ?, tools_json = ?, error = ?, resumable = ?, "
+                  "next_nodes_json = ?, resume_count = ?, duration_ms = COALESCE(duration_ms, 0) + ?, ended_at = ? "
+                  "WHERE workspace_id = ? AND id = ? AND resume_count = ?",
+                  (result["status"], _clip(result["output"]),
+                   _dumps(_loads(run.get("tools_json"), []) + result["tools"]), result["error"],
+                   int(result["resumable"]), _dumps(result["next"]), resume_count, result["duration_ms"], now_iso(),
+                   ws, id, resume_count - 1))]
+        stmts += self._checkpoint_rows(id, ws, result) + checkpoint_stmts
+        effects, extra = self._run_effects(ctx, ws, wf, id, payload, result)
+        stmts += effects
+        stmts.append(self.audit_statement(ctx, ws, "agent.resume", "agent_run", id,
+                                          {"workflow": wf, "status": result["status"], "error": result["error"],
+                                           "resume_count": resume_count}))
+        try:
+            await self.db.batch(stmts)
+        except ConstraintViolation:  # a concurrent resume replaced the checkpoint first
+            raise ApiError(409, "agents.resume_conflict", "Run sedang/sudah dilanjutkan oleh permintaan lain.")
+        return self._run_response(id, wf, result, extra, 200, resume_count=resume_count)
 
     async def ops_agent_runs(self, ctx, m):
         q = ctx.request.query
@@ -834,8 +932,9 @@ class OpsMixin:
 
     async def ops_agent_run_get(self, ctx, m, id):
         run = await self._row("SELECT * FROM agent_runs WHERE workspace_id = ? AND id = ?", (m.workspace_id, id), "Run")
-        for key, default in (("input_json", {}), ("output_json", {}), ("tools_json", [])):
-            run[key[:-5]] = _loads(run.pop(key), default)
+        for key, default in (("input_json", {}), ("output_json", {}), ("tools_json", []), ("next_nodes_json", [])):
+            run[key[:-5]] = _loads(run.pop(key, None), default)
+        run["resumable"] = bool(run.get("resumable"))
         checkpoints = await self.db.all(
             "SELECT step, node, state_json, created_at FROM agent_checkpoints WHERE run_id = ? AND workspace_id = ? ORDER BY step",
             (id, m.workspace_id))
