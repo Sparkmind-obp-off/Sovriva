@@ -19,6 +19,7 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(headers["X-Frame-Options"], "DENY")
                 self.assertIn("https://cdn.protect.clerk.com", csp)  # Clerk Protect loader (KYdmpAnu fix)
                 self.assertIn("https://*.protect.clerk.com", csp)
+                self.assertIn("https://*.protect.clerk.com:*", csp)  # Protect probes use ports 8443/18443/2082/992
                 self.assertIn("/favicon.svg", body)
                 script = "/static/store.js" if not path.startswith(("/app", "/sign-")) else "/app/static/app.js"
                 self.assertIn(script, body)

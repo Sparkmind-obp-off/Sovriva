@@ -17,7 +17,10 @@ CSP = "; ".join([
     "default-src 'self'",
     f"script-src 'self' {CLERK_FRONTEND_API} https://challenges.cloudflare.com https://cdn.protect.clerk.com "
     "https://static.cloudflareinsights.com",
-    f"connect-src 'self' {CLERK_FRONTEND_API} https://*.protect.clerk.com https://cdn.protect.clerk.com "
+    # Clerk Protect probes ``<id>.client.protect.clerk.com`` on non-standard ports (8443, 18443,
+    # 2082, 992 observed in production); a host-source without a port only allows :443.
+    f"connect-src 'self' {CLERK_FRONTEND_API} https://*.protect.clerk.com https://*.protect.clerk.com:* "
+    "https://cdn.protect.clerk.com "
     "https://clerk-telemetry.com https://cloudflareinsights.com",
     "img-src 'self' https: data: blob:",
     "style-src 'self' 'unsafe-inline'",
