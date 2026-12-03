@@ -37,12 +37,14 @@ def d1(sql):
 
 
 call("POST", W + "/members", OWNER, {"clerk_user_id": OP, "role": "operator"})
-H = {"Idempotency-Key": "e2e-agent-run-0001"}
+import time
+KEY = f"e2e-agent-{int(time.time())}"
+H = {"Idempotency-Key": KEY}
 first = step("run + Idempotency-Key -> 201", lambda: ok("POST", W + "/agents/performance_analysis/runs", OP, {"input": {}}, st=(201,), h=H))
 step("replay same key -> 200 replayed, same run_id", lambda: (lambda r: check(r["replayed"] and r["run_id"] == first["run_id"]))(
     ok("POST", W + "/agents/performance_analysis/runs", OP, {"input": {}}, st=(200,), h=H)))
 step("D1: one agent_runs row for the key", lambda: check(
-    d1("SELECT COUNT(*) AS n FROM agent_runs WHERE idempotency_key = 'e2e-agent-run-0001'")[0]["n"] == 1))
+    d1(f"SELECT COUNT(*) AS n FROM agent_runs WHERE idempotency_key = '{KEY}'")[0]["n"] == 1))
 step("bad Idempotency-Key -> 422", lambda: check(
     call("POST", W + "/agents/performance_analysis/runs", OP, {"input": {}}, {"Idempotency-Key": "x"})[0] == 422))
 step("finished run: no native checkpoint left in D1", lambda: check(
@@ -52,20 +54,28 @@ step("finished run: node history persisted", lambda: check(
 step("resume finished run -> 409 agents.not_resumable", lambda: (lambda s_j: check(
     s_j[0] == 409 and s_j[1]["error"]["code"] == "agents.not_resumable"))(call("POST", W + f"/agent-runs/{first['run_id']}/resume", OP, {})))
 
-# Unexpected node failure -> resumable run (only reachable while such an input bug exists).
-crash = step("research with malformed evidence note", lambda: ok(
+step("wrongly typed input is a terminal error (not resumable)", lambda: (lambda r: check(
+    r["status"] == "failed" and r["error"] == "evidence_invalid" and not r["resumable"], r))(ok(
     "POST", W + "/agents/product_research/runs", OP,
-    {"input": {"title": "E2E crash", "evidence": [{"url": "https://example.com/a", "note": 123}]}}, st=(201,)))
-if crash and crash.get("resumable"):
-    rid = crash["run_id"]
-    step("D1: native checkpoint persisted (base64 JSON)", lambda: check(
+    {"input": {"title": "E2E", "evidence": [{"url": "https://example.com/a", "note": 123}]}}, st=(201,))))
+
+# Resume roundtrip: checkpoint produced under CPython, hydrated from local D1 and resumed inside Pyodide.
+rid = step("seed resumable run (CPython checkpoint -> local D1)", lambda: subprocess.run(
+    [sys.executable, "tools/e2e/seed_resumable_run.py", sys.argv[-1]], capture_output=True, text=True, check=True
+).stdout.strip().splitlines()[-1])
+if rid:
+    step("D1: native checkpoint present (json serializer)", lambda: check(
         d1(f"SELECT checkpoint_type AS t FROM langgraph_checkpoints WHERE thread_id = '{rid}'")[0]["t"] == "json"))
-    res = step("resume in Pyodide (hydrate from D1)", lambda: ok("POST", W + f"/agent-runs/{rid}/resume", OP, {}, st=(200,)))
-    step("resume ran only the pending node", lambda: check(
-        res["resume_count"] == 1 and res["checkpoints"][0]["node"] == "collect_evidence", res))
-    step("no approval created for a still-failed run", lambda: check("approval_id" not in res))
-else:
-    R.append(("SKIP", f"resume roundtrip: no unexpected-failure trigger (run status={crash and crash.get('status')}, "
-                      f"error={crash and crash.get('error')})"))
+    step("analyst cannot resume -> 403", lambda: check(call("POST", W + f"/agent-runs/{rid}/resume", "user_e2e_analyst", {})[0] in (403, 404)))
+    res = step("resume in Pyodide -> 200 awaiting_approval", lambda: ok("POST", W + f"/agent-runs/{rid}/resume", OP, {}, st=(200,)))
+    step("resume ran only pending nodes (collect_evidence first)", lambda: check(
+        res["resume_count"] == 1 and res["checkpoints"][0]["node"] == "collect_evidence"
+        and "validate_input" not in [c["node"] for c in res["checkpoints"]], res))
+    step("approval created exactly once after completion", lambda: check(
+        res["status"] == "awaiting_approval" and "approval_id" in res and
+        d1(f"SELECT COUNT(*) AS n FROM research_records WHERE run_id = '{rid}'")[0]["n"] == 1, res))
+    step("D1: native checkpoint cleared after completion", lambda: check(
+        d1(f"SELECT COUNT(*) AS n FROM langgraph_checkpoints WHERE thread_id = '{rid}'")[0]["n"] == 0))
+    step("second resume -> 409", lambda: check(call("POST", W + f"/agent-runs/{rid}/resume", OP, {})[0] == 409))
 for s, n in R:
     print(f"{s:<5} {n}")

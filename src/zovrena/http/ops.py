@@ -967,7 +967,7 @@ class OpsMixin:
             {"provider_id": "mock_search", "capability": "web_search", "enabled": True, "mode": "mock", "health": "healthy",
              "reason": "default_mock", "cost_policy": "Rp0"},
             {"provider_id": "template_llm", "capability": "text_generation", "enabled": True, "mode": "mock",
-             "health": "healthy", "reason": "LangChain PromptTemplate, tanpa panggilan model", "cost_policy": "Rp0"},
+             "health": "healthy", "reason": "Template deterministik (zovrena.agents.text), tanpa panggilan model", "cost_policy": "Rp0"},
             {"provider_id": "workers_ai", "capability": "text_generation", "enabled": False, "mode": "mock",
              "health": "disabled", "reason": "not_activated", "cost_policy": "Alokasi gratis belum diverifikasi"},
             {"provider_id": "manual_payment", "capability": "payments", "enabled": True, "mode": "manual", "health": "healthy",
