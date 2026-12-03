@@ -72,10 +72,11 @@ See [docs/23_IMPLEMENTATION_HANDOFF/PHASE1_CLERK_AUTH.md](docs/23_IMPLEMENTATION
 
 ## Current implementation status
 
-The Commerce OS is implemented and deployed (see above). Branch `feat/agent-architecture-hardening` adds the following. It is **not yet deployed** and needs migration 0003 plus owner approval:
+The Commerce OS is implemented and deployed (see above). Release 2 (agent hardening + real providers) adds the following (migrations 0003 and 0004):
 - native LangGraph checkpoints in D1, with resume (`POST /api/v1/workspaces/{ws}/agent-runs/{id}/resume`);
 - idempotent agent runs (`Idempotency-Key`);
-- a default-deny provider gateway;
+- a default-deny provider gateway with real adapters (TinyFish Search/Fetch, Tavily, Firecrawl; SerpApi pending key), D1 quotas, persistent provider audit and owner kill switches;
+- research search/extract in the console and manual payment instructions for customers;
 - removal of direct LangChain usage.
 
 See [docs/23_IMPLEMENTATION_HANDOFF/AGENT_HARDENING_HANDOFF.md](docs/23_IMPLEMENTATION_HANDOFF/AGENT_HARDENING_HANDOFF.md).

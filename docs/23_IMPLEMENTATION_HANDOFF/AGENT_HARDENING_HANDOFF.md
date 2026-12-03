@@ -34,3 +34,10 @@ Branch: `feat/agent-architecture-hardening` (from `7949bf3`). **Not merged and n
 - **Provider limits:** there is no D1-backed provider request counter yet. It is required before any live adapter, and no live adapters exist.
 - **Unused capabilities:** `firecrawl` / `tinyfish` / model capabilities have no workflow consumer, so no adapters were built.
 - **Old checkpoints:** native checkpoints of abandoned resumable runs stay in D1 indefinitely (no TTL cleanup yet).
+
+
+## Update 2026-12-03 (release 2)
+- Real provider adapters (TinyFish Search/Fetch, Tavily, Firecrawl; SerpApi pending credential), D1 quota, persistent audit,
+  owner controls, research search/extract UI, idempotency request-hash conflict (409), manual payment instructions.
+- Migration 0004 (additive). Tests: 203 passed / 127 subtests. Pyodide E2E: ops 19/19, store 15/15, agents 16/16.
+- Local live verification (pywrangler dev): tinyfish_search, tavily, tinyfish_fetch, firecrawl = ok/live.
