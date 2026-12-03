@@ -76,7 +76,11 @@ class App(OpsMixin, StoreMixin):
             response = HttpResponse(err.status, {"error": {
                 "code": err.code, "message": err.message, "details": err.details,
                 "correlation_id": ctx.correlation_id}})
-        except Exception:  # never leak internals
+        except Exception as exc:  # never leak internals to clients; log server-side only
+            import traceback
+
+            print(f"internal_error {ctx.correlation_id} {type(exc).__name__}: "
+                  + traceback.format_exc()[-1200:].replace("\n", " | "))
             response = HttpResponse(500, {"error": {
                 "code": "internal", "message": "Terjadi kesalahan.", "details": {},
                 "correlation_id": ctx.correlation_id}})
@@ -154,7 +158,8 @@ class App(OpsMixin, StoreMixin):
             rows = await self.db.all(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
                 "AND name NOT LIKE '_cf_%'")
-        except Exception:
+        except Exception as exc:  # logged (type only) for operators; never returned to clients
+            print(f"health.db_error {type(exc).__name__}: {str(exc)[:300]}")
             return HttpResponse(503, {**base, "status": "degraded", "database": "unavailable"})
         names = {r["name"] for r in rows}
         missing = sorted(EXPECTED_TABLES - names)

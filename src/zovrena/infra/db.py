@@ -68,7 +68,9 @@ class D1Database:
     """
 
     def __init__(self, binding: Any):
-        self._db = binding
+        # The vendored ``workers`` SDK wraps env bindings (_BindingWrapper) and converts
+        # arguments/results; its proxies are destroyed mid-batch. Use the raw JS binding.
+        self._db = getattr(binding, "_binding", binding)
 
     @staticmethod
     def _null():
@@ -88,15 +90,37 @@ class D1Database:
             stmt = stmt.bind(*[null if p is None else p for p in params])
         return stmt
 
-    async def all(self, sql, params=()):
+    @staticmethod
+    def _plain(value):
+        """Convert a D1 cell to a plain Python value (JS null/undefined -> None)."""
+        if value is None or type(value).__name__ in ("JsNull", "JsUndefined"):
+            return None
+        if isinstance(value, (str, int, float, bool)):
+            return value
+        try:  # remaining JS proxies (e.g. ArrayBuffer) -> Python
+            return value.to_py()
+        except AttributeError:
+            return value
+
+    def _rows(self, results):
+        # Two runtime shapes: the vendored ``workers`` SDK wraps bindings and returns a
+        # Python list of dict-like rows; the raw binding returns a JS array (JsProxy).
+        if results is None:
+            return []
+        if isinstance(results, list):
+            return [{str(k): self._plain(v) for k, v in dict(row).items()} for row in results]
         import js  # type: ignore
 
+        payload = js.JSON.stringify(results)
+        return json.loads(str(payload)) if payload else []
+
+    async def all(self, sql, params=()):
         try:
             result = await self._prepare(sql, params).all()
-            payload = js.JSON.stringify(result.results)
+            results = result["results"] if isinstance(result, dict) else result.results
+            return self._rows(results)
         except Exception as exc:
             raise _classify(str(exc))(str(exc)) from exc
-        return json.loads(str(payload)) if payload else []
 
     async def first(self, sql, params=()):
         rows = await self.all(sql, params)

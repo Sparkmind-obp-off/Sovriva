@@ -3,10 +3,11 @@ name = "zovrena"
 version = "0.1.0"
 description = "ZOVRENA Agentic Multi-Category Commerce"
 requires-python = ">=3.13"
-# Versions verified in Pyodide (Cloudflare Python Workers) via pywrangler dev; bundle ~22 MB.
+# Pinned to the newest versions that resolve against the Pyodide package index used by
+# pywrangler (langgraph>=1.x needs ormsgpack, which has no Pyodide wheel yet).
 dependencies = [
-  "langgraph==1.2.25",
-  "langchain-core==1.8.5",
+  "langgraph==0.4.3",
+  "langchain-core==0.3.86",
 ]
 
 [dependency-groups]

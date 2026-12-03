@@ -21,3 +21,8 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# pywrangler vendored packages / workers venv
+python_modules/
+.venv-workers/
+pylock.toml
