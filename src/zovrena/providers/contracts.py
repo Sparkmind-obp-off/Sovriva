@@ -1,4 +1,9 @@
-"""Provider-neutral contracts. External providers are never imported by domain code."""
+"""Provider-neutral contracts. External providers are never imported by domain code.
+
+Business workflows only see ``ProviderRequest`` -> ``ProviderResult`` through
+``zovrena.providers.gateway.ProviderGateway``; provider SDKs, HTTP details and secrets
+stay inside adapters. Every provider output is untrusted input.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,9 +12,14 @@ from typing import Any, Protocol
 
 
 class Capability(StrEnum):
+    """Separated capabilities. A provider declares exactly one capability per policy."""
+    CHAT = "chat"                              # free-form model inference
+    STRUCTURED_OUTPUT = "structured_output"    # schema-constrained model output
     WEB_SEARCH = "web_search"
     WEB_EXTRACTION = "web_extraction"
     BROWSER_AUTOMATION = "browser_automation"
+    IMAGE_GENERATION = "image_generation"
+    VIDEO_GENERATION = "video_generation"
 
 
 class ProviderMode(StrEnum):
@@ -41,6 +51,19 @@ class ProviderPolicy:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderRequest:
+    capability: Capability
+    query: str
+    max_results: int = 5
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.query, str) or not self.query.strip() or len(self.query) > 2000:
+            raise ValueError("query must be 1-2000 characters")
+        if not 1 <= self.max_results <= 20:
+            raise ValueError("max_results must be between 1 and 20")
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderResult:
     provider_id: str
     capability: Capability
@@ -49,8 +72,22 @@ class ProviderResult:
     mode: ProviderMode = ProviderMode.MOCK
 
 
+class ProviderError(Exception):
+    """Normalized provider failure. ``code`` is stable and safe to show/log; no secrets or raw bodies.
+
+    Codes: timeout, rate_limited, upstream, auth, invalid_request, invalid_response,
+    quota_exceeded, quota_not_configured, capability_unavailable.
+    """
+
+    def __init__(self, code: str, *, retryable: bool = False, detail: str = ""):
+        super().__init__(f"{code}{':' + detail if detail else ''}")
+        self.code, self.retryable, self.detail = code, retryable, detail
+
+
 class ProviderAdapter(Protocol):
     provider_id: str
     capability: Capability
+    mode: ProviderMode
+    secret_name: str | None  # Cloudflare secret name (never the value)
 
-    async def execute(self, query: str) -> ProviderResult: ...
+    async def execute(self, request: ProviderRequest, *, secret: str | None = None) -> ProviderResult: ...

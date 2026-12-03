@@ -27,6 +27,9 @@ class ProviderRegistry:
     def __init__(self, policies: tuple[ProviderPolicy, ...] = DEFAULT_POLICIES) -> None:
         self._policies = {policy.provider_id: policy for policy in policies}
 
+    def policies(self) -> tuple[ProviderPolicy, ...]:
+        return tuple(self._policies.values())
+
     def status(self) -> tuple[ProviderStatus, ...]:
         return tuple(
             ProviderStatus(

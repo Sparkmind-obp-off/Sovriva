@@ -27,6 +27,22 @@ class LazyLoadTests(unittest.TestCase):
             "print(r['status'], 'langgraph' in sys.modules)")
         self.assertEqual(out.split()[-1], "True")
 
+    def test_workflow_text_does_not_load_langchain_prompts(self):
+        # langchain_core itself is a hard dependency of langgraph; only the prompt layer is avoidable.
+        out = _run(
+            "import asyncio, sys\n"
+            "from zovrena.agents.engine import Deps, run_workflow\n"
+            "async def sup(i): return {'id': i, 'name': 'S', 'status': 'draft'}\n"
+            "r = asyncio.run(run_workflow('supplier_evaluation', {'supplier_id': 's1', 'checklist': {}}, "
+            "Deps(allowed_tools=frozenset({'supplier_read'}), tools={'supplier_read': sup}, settings={})))\n"
+            "print(r['status'], 'langchain_core.prompts' in sys.modules)")
+        self.assertEqual(out.split()[-1], "False")
+
+    def test_provider_modules_import_without_network_or_langchain(self):
+        out = _run("import sys; import zovrena.providers.gateway, zovrena.providers.mock; "
+                   "print(any(m.startswith(('langgraph','langchain','httpx','requests')) for m in sys.modules))")
+        self.assertEqual(out, "False")
+
 
 if __name__ == "__main__":
     unittest.main()

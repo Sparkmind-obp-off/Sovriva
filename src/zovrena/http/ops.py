@@ -712,13 +712,14 @@ class OpsMixin:
         db = self.db
 
         async def web_search(keyword):
-            live = [s for s in ProviderRegistry().status() if s.capability.value == "web_search" and s.enabled]
-            if live:  # never true in MVP: registry is default-deny
-                raise PermissionError("live_providers_not_implemented")
-            return {"provider_id": "mock_search", "mode": "mock", "hypotheses": [
-                f"Permintaan untuk '{keyword}' belum diverifikasi: periksa jumlah terjual dan ulasan di marketplace secara manual.",
-                f"Bandingkan minimal 5 listing pesaing untuk '{keyword}' (harga, rating, keluhan utama).",
-                "Penyedia riset eksternal nonaktif (kebijakan Rp0); butir ini dibuat dari template, bukan data pasar."]}
+            # Single path to providers: the gateway. live_allowed=False is hard-coded in this
+            # milestone (no env switch); with the default-deny registry this always uses the mock.
+            from ..providers.contracts import Capability, ProviderRequest
+            from ..providers.gateway import ProviderGateway, search_hypotheses
+
+            gateway = ProviderGateway(ProviderRegistry(), live_allowed=False)
+            result = await gateway.execute(ProviderRequest(capability=Capability.WEB_SEARCH, query=str(keyword)[:200] or "-"))
+            return search_hypotheses(result)
 
         async def supplier_read(sid):
             return await db.first("SELECT id, name, status, reliability_score FROM suppliers WHERE workspace_id = ? AND id = ?",
