@@ -46,7 +46,7 @@ Live: https://app.zovrena.biz.id. This is a single Python Worker (`zovrena-api`)
 | Ops API | `/api/v1/workspaces/{ws}/…` covering dashboard, settings, categories, products (+variants, readiness, publication/price-change requests), suppliers (+offers), pricing/calculate, agents, agent-runs, research, providers, approvals (+decision), orders (+transitions, payments, fulfillment, fulfillment/refund requests), members, audit-events |
 | System | `/health`, `/api/v1/meta`, `/api/v1/auth/config`, `/api/v1/me`, `POST /api/v1/workspaces` |
 
-- **Agents:** 6 LangGraph `StateGraph` workflows (`product_research`, `listing_preparation`, `supplier_evaluation`, `order_exception_analysis`, `support_reply_draft`, `performance_analysis`) with per-node checkpoints persisted to D1. Text comes from a LangChain `PromptTemplate` (local deterministic template, Rp0); no real LLM is called. Consequential outcomes create `action_approvals`.
+- **Agents:** 6 LangGraph `StateGraph` workflows (`product_research`, `listing_preparation`, `supplier_evaluation`, `order_exception_analysis`, `support_reply_draft`, `performance_analysis`) with per-node snapshot history in D1 (native resumable checkpoints are on the hardening branch). Text comes from a deterministic renderer (`zovrena.agents.text`, Rp0); no real LLM is called. Consequential outcomes create `action_approvals`.
 - **Money and commerce:** payment mode is `manual` (no gateway). Fulfillment and refunds are approved in the app and then executed manually. Publication, price changes on published products and refunds are owner-only decisions.
 - **Environment variables:** `APP_ENV`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `OWNER_CLERK_USER_IDS` (empty means workspace creation is disabled), `STOREFRONT_WORKSPACE_ID` (unset means the store shows a "not opened yet" state). No secrets are required.
 - **Tests:** `python3 -m pytest -q`. Real-runtime E2E scripts are in `tools/e2e/` (run them against `uv run pywrangler dev`).
@@ -72,4 +72,10 @@ See [docs/23_IMPLEMENTATION_HANDOFF/PHASE1_CLERK_AUTH.md](docs/23_IMPLEMENTATION
 
 ## Current implementation status
 
-This repository is being initialized. The first milestone is an auditable architecture and a mock-only vertical slice, not a production commerce launch. See the roadmap for acceptance criteria.
+The Commerce OS is implemented and deployed (see above). Branch `feat/agent-architecture-hardening` adds the following. It is **not yet deployed** and needs migration 0003 plus owner approval:
+- native LangGraph checkpoints in D1, with resume (`POST /api/v1/workspaces/{ws}/agent-runs/{id}/resume`);
+- idempotent agent runs (`Idempotency-Key`);
+- a default-deny provider gateway;
+- removal of direct LangChain usage.
+
+See [docs/23_IMPLEMENTATION_HANDOFF/AGENT_HARDENING_HANDOFF.md](docs/23_IMPLEMENTATION_HANDOFF/AGENT_HARDENING_HANDOFF.md).
