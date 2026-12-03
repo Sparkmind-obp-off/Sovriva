@@ -14,6 +14,10 @@ requires-python = ">=3.13"
 dependencies = [
   "langgraph==0.4.3",
   "langchain-core==0.3.86",  # transitive pin (required by langgraph), not a direct import
+  # Pin to the exact version pywrangler resolves for Pyodide (pylock.toml). 2.1.x needs
+  # ormsgpack (no Pyodide wheel); 2.0.21 uses msgpack (Pyodide wheel available). Pinning keeps
+  # CPython tests on the same checkpoint/serde code that runs in the Worker.
+  "langgraph-checkpoint==2.0.21",
 ]
 
 [dependency-groups]

@@ -411,33 +411,16 @@ def _snapshot(state: dict) -> dict:
     return {k: v for k, v in state.items() if k not in ("orders",)}
 
 
-async def run_workflow(workflow_id: str, payload: dict, deps: Deps) -> dict:
-    """Execute a workflow via LangGraph. Returns {status, output, checkpoints, error, duration_ms}."""
-    workflow = WORKFLOWS.get(workflow_id)
-    if workflow is None:
-        raise KeyError(workflow_id)
-    checkpoints: list[dict] = []
-    started = time.time()
+class _NodeFailure(Exception):
+    """Unexpected node failure. Raised through LangGraph so the failed node stays pending
+    in the checkpoint (resumable when a durable checkpointer is attached)."""
 
-    def wrap(name: str, fn: NodeFn):
-        async def node(state: dict) -> dict:
-            if state.get("_error"):
-                return state
-            try:
-                update = await fn(state, deps)
-                new_state = {**state, **update}
-                checkpoints.append({"step": len(checkpoints) + 1, "node": name, "status": "ok",
-                                    "state": _snapshot({k: v for k, v in new_state.items() if k != "input"})})
-                return new_state
-            except (WorkflowInputError, ToolPermissionError) as exc:
-                checkpoints.append({"step": len(checkpoints) + 1, "node": name, "status": "error", "state": {"error": str(exc)}})
-                return {**state, "_error": str(exc)}
-            except Exception as exc:  # unexpected node failure, recorded not raised
-                checkpoints.append({"step": len(checkpoints) + 1, "node": name, "status": "error",
-                                    "state": {"error": f"{type(exc).__name__}"}})
-                return {**state, "_error": f"node_failed:{name}"}
-        return node
+    def __init__(self, node: str):
+        super().__init__(node)
+        self.node = node
 
+
+def _build_graph(workflow: Workflow, wrap):
     from langgraph.graph import END, START, StateGraph
 
     graph = StateGraph(dict)
@@ -450,11 +433,104 @@ async def run_workflow(workflow_id: str, payload: dict, deps: Deps) -> dict:
             graph.add_edge(current, END)
         else:
             graph.add_conditional_edges(current, (lambda target: lambda s: END if s.get("_error") else target)(nxt), [nxt, END])
-    final = await graph.compile().ainvoke({"input": payload})
+    return graph
+
+
+async def run_workflow(workflow_id: str, payload: dict | None, deps: Deps, *, saver=None, thread_id: str | None = None,
+                       resume: bool = False, interrupt_before: list[str] | None = None, step_offset: int = 0) -> dict:
+    """Execute a workflow via LangGraph.
+
+    Ephemeral mode (no ``saver``): identical behaviour to the original engine.
+    Durable mode (``saver`` = ``D1CheckpointSaver``, ``thread_id`` required): LangGraph's native
+    checkpointer records state after every super-step. ``resume=True`` continues the stored
+    thread from its pending node(s) (``payload`` is ignored). ``interrupt_before`` pauses before
+    the named nodes (status ``interrupted``). The caller persists ``saver.flush_statements``.
+
+    Returns {status, output, checkpoints, error, tools, duration_ms, approval_required, state,
+    resumable, next}. ``checkpoints`` are application-level node snapshots of THIS invocation.
+    """
+    workflow = WORKFLOWS.get(workflow_id)
+    if workflow is None:
+        raise KeyError(workflow_id)
+    durable = saver is not None
+    if (resume or interrupt_before) and not durable:
+        raise ValueError("resume_and_interrupt_require_checkpointer")
+    if durable and not (isinstance(thread_id, str) and thread_id):
+        raise ValueError("thread_id_required")
+    if interrupt_before and not set(interrupt_before) <= {n for n, _ in workflow.nodes}:
+        raise ValueError("unknown_interrupt_node")
+    if not resume and not isinstance(payload, dict):
+        raise WorkflowInputError("input_object_required")
+
+    checkpoints: list[dict] = []
+    last_state: dict = {"input": payload} if not resume else {}
+    started = time.time()
+
+    def record(name: str, status: str, state: dict) -> None:
+        checkpoints.append({"step": step_offset + len(checkpoints) + 1, "node": name, "status": status, "state": state})
+
+    def wrap(name: str, fn: NodeFn):
+        async def node(state: dict) -> dict:
+            nonlocal last_state
+            if state.get("_error"):
+                return state
+            try:
+                update = await fn(state, deps)
+            except (WorkflowInputError, ToolPermissionError) as exc:  # terminal: never resumable
+                record(name, "error", {"error": str(exc)})
+                last_state = {**state, "_error": str(exc)}
+                return last_state
+            except Exception as exc:  # unexpected: recorded (type only), node stays pending
+                record(name, "error", {"error": f"{type(exc).__name__}"})
+                last_state = state
+                raise _NodeFailure(name) from exc
+            new_state = {**state, **update}
+            record(name, "ok", _snapshot({k: v for k, v in new_state.items() if k != "input"}))
+            last_state = new_state
+            return new_state
+        return node
+
+    graph = _build_graph(workflow, wrap)
+    config = None
+    if durable:
+        config = {"configurable": {"thread_id": thread_id}, "metadata": {"workflow_id": workflow_id}}
+        app = graph.compile(checkpointer=saver, interrupt_before=interrupt_before or None)
+    else:
+        app = graph.compile()
+
+    if resume:
+        from .checkpoint import CheckpointNotFound, NothingToResume
+
+        if not await saver.hydrate(thread_id) or saver.workflow_of(thread_id) != workflow_id:
+            raise CheckpointNotFound(thread_id)
+        snapshot = await app.aget_state(config)
+        if not snapshot.next:
+            raise NothingToResume(thread_id)
+        last_state = dict(snapshot.values or {})
+
+    failed_node = None
+    try:
+        final = await app.ainvoke(None if resume else {"input": payload}, config)
+    except _NodeFailure as exc:
+        failed_node, final = exc.node, last_state
+
+    pending: list[str] = []
+    if durable:
+        snapshot = await app.aget_state(config)
+        pending = list(snapshot.next or ())
+        if failed_node is None:
+            final = dict(snapshot.values or final or {})
 
     output = {k: final.get(k) for k in workflow.output_fields if k in final}
-    error = final.get("_error")
-    status = "failed" if error else ("awaiting_approval" if final.get("approval_required") else "completed")
+    error = f"node_failed:{failed_node}" if failed_node else final.get("_error")
+    if error:
+        status = "failed"
+    elif pending:
+        status = "interrupted"
+    else:
+        status = "awaiting_approval" if final.get("approval_required") else "completed"
+    resumable = durable and bool(pending) and (failed_node is not None or status == "interrupted")
     return {"status": status, "output": output, "checkpoints": checkpoints, "error": error,
             "tools": deps.used, "duration_ms": round((time.time() - started) * 1000),
-            "approval_required": bool(final.get("approval_required")) and not error, "state": final}
+            "approval_required": bool(final.get("approval_required")) and not error and not pending,
+            "state": final, "resumable": resumable, "next": pending if resumable else []}
