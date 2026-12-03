@@ -23,6 +23,7 @@ from typing import Any, Awaitable, Callable
 from ..commerce.pricing import calculate_unit_economics
 from ..commerce.scoring import ProductScoreInput, score_product
 from ..commerce.suppliers import score_supplier
+from .text import render as render_text
 
 ENGINE = "langgraph"
 NodeFn = Callable[[dict, "Deps"], Awaitable[dict]]
@@ -78,12 +79,14 @@ class Workflow:
 
 # ----------------------------------------------------------------- templating
 class TemplateModel:
-    """LangChain PromptTemplate-based text generation (deterministic, no LLM call)."""
+    """Deterministic narrative rendering (no LLM call, no LangChain prompt layer).
+
+    Output is byte-identical to the previous ``PromptTemplate.from_template(t).format``
+    for our templates (verified in tests/test_text_render.py).
+    """
 
     def render(self, template: str, **variables) -> str:
-        from langchain_core.prompts import PromptTemplate
-
-        return PromptTemplate.from_template(template).format(**variables)
+        return render_text(template, **variables)
 
 
 MODEL = TemplateModel()

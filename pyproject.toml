@@ -5,9 +5,15 @@ description = "ZOVRENA Agentic Multi-Category Commerce"
 requires-python = ">=3.13"
 # Pinned to the newest versions that resolve against the Pyodide package index used by
 # pywrangler (langgraph>=1.x needs ormsgpack, which has no Pyodide wheel yet).
+#
+# langchain-core: ZOVRENA code does NOT import it directly (narratives use
+# zovrena.agents.text). It stays pinned only because langgraph 0.4.3 hard-requires it
+# (langgraph.graph.state imports langchain_core.runnables; it is a required dep in both
+# uv.lock and the Pyodide pylock.toml). Removing the pin would not shrink the bundle and
+# would make the Pyodide resolution less reproducible. See docs/13_LANGCHAIN/DEPENDENCY_DECISION.md.
 dependencies = [
   "langgraph==0.4.3",
-  "langchain-core==0.3.86",
+  "langchain-core==0.3.86",  # transitive pin (required by langgraph), not a direct import
 ]
 
 [dependency-groups]
