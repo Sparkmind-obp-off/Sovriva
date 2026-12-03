@@ -72,3 +72,22 @@ A direct HTTP request from the isolated execution environment returned Cloudflar
 - No production data records were seeded.
 - No marketplace listing, customer message, order, payment, refund, or shipment was created.
 - No DNS record or custom domain route was changed.
+
+---
+
+## 2026-12-02 — Phase 1 deployment (Clerk authentication)
+
+- Method: BYOK, `wrangler deploy` (wrangler 4.170.0) with the owner's Cloudflare API token, account `a167a50f1272635d3c1145aab3cd8f98`.
+- Commit: `7ee2169` (merge of PR #6) on `main`.
+- Worker version: `ae41423b-4c0d-4e41-9bdb-208f45171d67`; URL `https://zovrena-api.sparkmind-support.workers.dev`.
+- D1: `wrangler d1 migrations list --remote` → no migrations to apply (schema unchanged, no data written).
+- Vars: `APP_ENV=production`, `CLERK_PUBLISHABLE_KEY=pk_live_…` (public), `CLERK_AUTHORIZED_PARTIES=https://app.zovrena.biz.id`, `OWNER_CLERK_USER_IDS=""` (workspace creation disabled until owner sets it). No secrets set.
+
+Live verification (curl from sandbox):
+- `GET /health` → 200 `status: ok, database: connected` (previously 503 `database: unavailable`; JsProxy bug fixed).
+- `GET /api/v1/meta` → 200 `authentication: clerk, authentication_ready: true`.
+- `GET /api/v1/auth/config` → 200 public values only.
+- `GET /api/v1/me` without token → 401 `auth.session_required`; forged token → 401.
+- `/sign-in`, `/app`, `/app/static/app.js` → 200.
+
+Not done (requires explicit owner approval): custom domain `app.zovrena.biz.id` (DNS change). Until then browser sign-in on workers.dev is rejected by Clerk Production (origin check), by design.
