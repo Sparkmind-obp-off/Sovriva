@@ -49,6 +49,12 @@ def _clip(value, limit: int = 20000) -> str:
     return text if len(text) <= limit else _dumps({"truncated": True, "size": len(text)})
 
 
+def _request_hash(*parts) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
 def _insert(table: str, data: dict) -> tuple[str, list]:
     cols = list(data)
     return (f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({','.join('?' * len(cols))})", list(data.values()))
@@ -96,6 +102,11 @@ class OpsMixin:
             ("GET", r"/research", "research.read", self.ops_research),
             ("GET", rf"/research/{ID}", "research.read", self.ops_research_get),
             ("GET", r"/providers", "agents.read", self.ops_providers),
+            ("GET", r"/provider-calls", "agents.read", self.ops_provider_calls),
+            ("PATCH", rf"/providers/{SUB}", "settings.write", self.ops_provider_patch),
+            ("POST", rf"/providers/{SUB}/test", "settings.write", self.ops_provider_test),
+            ("POST", r"/research/search", "research.run", self.ops_research_search),
+            ("POST", r"/research/extract", "research.run", self.ops_research_extract),
             ("GET", r"/approvals", "approvals.read", self.ops_approvals),
             ("GET", rf"/approvals/{ID}", "approvals.read", self.ops_approval_get),
             ("POST", rf"/approvals/{ID}/decision", "approvals.read", self.ops_approval_decide),
@@ -198,6 +209,13 @@ class OpsMixin:
         name = v.text("store_name", max_len=80)
         if name is not None:
             updates["store_name"] = name
+        if "payment_instructions" in body:
+            if body["payment_instructions"] in ("", None):
+                updates["payment_instructions"] = ""
+            else:
+                instr = v.text("payment_instructions", max_len=1000, multiline=True)
+                if instr is not None:
+                    updates["payment_instructions"] = instr
         for key, (lo, hi) in SETTINGS_INT.items():
             val = v.integer(key, minimum=lo, maximum=hi)
             if val is not None:
@@ -708,16 +726,16 @@ class OpsMixin:
         return self._ok({"result": result, "scenarios": scenarios, "method": "deterministic decimal (ROUND_HALF_UP)"})
 
     # ------------------------------------------------------------ agents
-    def _agent_tools(self, ws, settings):
+    def _agent_tools(self, ws, settings, *, correlation_id=None, run_id=None):
         db = self.db
 
         async def web_search(keyword):
-            # Single path to providers: the gateway. live_allowed=False is hard-coded in this
-            # milestone (no env switch); with the default-deny registry this always uses the mock.
+            # Single path to providers: the gateway (default-deny; live only with flag + secret + quota).
             from ..providers.contracts import Capability, ProviderRequest
-            from ..providers.gateway import ProviderGateway, search_hypotheses
+            from ..providers.gateway import search_hypotheses
 
-            gateway = ProviderGateway(ProviderRegistry(), live_allowed=False)
+            gateway = await self.provider_gateway(workspace_id=ws, correlation_id=correlation_id, run_id=run_id,
+                                                  purpose="agent_web_search")
             result = await gateway.execute(ProviderRequest(capability=Capability.WEB_SEARCH, query=str(keyword)[:200] or "-"))
             return search_hypotheses(result)
 
@@ -824,12 +842,15 @@ class OpsMixin:
                          "checkpoints": [{k: c[k] for k in ("step", "node", "status")} for c in result["checkpoints"]],
                          "duration_ms": result["duration_ms"], **extra, **more}, status)
 
-    async def _replay_run(self, ws, key):
+    async def _replay_run(self, ws, key, request_hash):
         row = await self.db.first(
-            "SELECT id, workflow_id, status, error, resumable, next_nodes_json, output_json FROM agent_runs "
+            "SELECT id, workflow_id, status, error, resumable, next_nodes_json, output_json, request_hash FROM agent_runs "
             "WHERE workspace_id = ? AND idempotency_key = ?", (ws, key))
         if not row:
             return None
+        if row.get("request_hash") and row["request_hash"] != request_hash:
+            raise ApiError(409, "idempotency.key_reused",
+                           "Idempotency-Key sudah dipakai untuk permintaan yang berbeda.", {"run_id": row["id"]})
         return self._ok({"run_id": row["id"], "thread_id": row["id"], "workflow_id": row["workflow_id"],
                          "engine": "langgraph", "status": row["status"], "error": row["error"],
                          "output": _loads(row["output_json"], {}), "resumable": bool(row["resumable"]),
@@ -851,10 +872,12 @@ class OpsMixin:
         payload = body.get("input", {})
         if not isinstance(payload, dict):
             raise self.invalid([{"field": "input", "code": "object_required"}])
-        if key and (replay := await self._replay_run(ws, key)):
+        request_hash = _request_hash(wf, payload)
+        if key and (replay := await self._replay_run(ws, key, request_hash)):
             return replay
-        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools), tools=self._agent_tools(ws, settings), settings=settings)
         run_id = new_id("run")
+        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools),
+                    tools=self._agent_tools(ws, settings, correlation_id=ctx.correlation_id, run_id=run_id), settings=settings)
         saver = D1CheckpointSaver(self.db, ws)
         result = await run_workflow(wf, payload, deps, saver=saver, thread_id=run_id)
         checkpoint_stmts = self._flush_checkpoint(saver, run_id, result)
@@ -862,7 +885,7 @@ class OpsMixin:
             "id": run_id, "workspace_id": ws, "workflow_id": wf, "status": result["status"], "engine": "langgraph",
             "input_json": _clip(payload), "output_json": _clip(result["output"]), "tools_json": _dumps(result["tools"]),
             "error": result["error"], "started_by": self._actor(ctx), "correlation_id": ctx.correlation_id,
-            "duration_ms": result["duration_ms"], "ended_at": now_iso(), "thread_id": run_id, "idempotency_key": key,
+            "duration_ms": result["duration_ms"], "ended_at": now_iso(), "thread_id": run_id, "idempotency_key": key, "request_hash": request_hash if key else None,
             "resumable": int(result["resumable"]), "next_nodes_json": _dumps(result["next"])})]
         stmts += self._checkpoint_rows(run_id, ws, result) + checkpoint_stmts
         effects, extra = self._run_effects(ctx, ws, wf, run_id, payload, result)
@@ -873,7 +896,7 @@ class OpsMixin:
         try:
             await self.db.batch(stmts)
         except ConstraintViolation:
-            if key and (replay := await self._replay_run(ws, key)):  # concurrent duplicate lost the race
+            if key and (replay := await self._replay_run(ws, key, request_hash)):  # concurrent duplicate lost the race
                 return replay
             raise
         return self._run_response(run_id, wf, result, extra)
@@ -891,7 +914,8 @@ class OpsMixin:
             raise ApiError(409, "agents.not_resumable", "Run ini tidak dapat dilanjutkan.")
         last = await self.db.first("SELECT MAX(step) AS step FROM agent_checkpoints WHERE workspace_id = ? AND run_id = ?",
                                    (ws, id))
-        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools), tools=self._agent_tools(ws, settings), settings=settings)
+        deps = Deps(allowed_tools=frozenset(WORKFLOWS[wf].tools),
+                    tools=self._agent_tools(ws, settings, correlation_id=ctx.correlation_id, run_id=id), settings=settings)
         saver = D1CheckpointSaver(self.db, ws)
         try:
             result = await run_workflow(wf, None, deps, saver=saver, thread_id=run["thread_id"], resume=True,
@@ -958,26 +982,6 @@ class OpsMixin:
             r[key[:-5]] = _loads(r.pop(key), default)
         return self._ok(r)
 
-    async def ops_providers(self, ctx, m):
-        items = [{"provider_id": s.provider_id, "capability": s.capability.value, "enabled": s.enabled,
-                  "mode": s.mode.value, "health": "disabled", "reason": s.reason,
-                  "cost_policy": "Berbayar/belum diverifikasi - aktivasi memerlukan persetujuan owner"}
-                 for s in ProviderRegistry().status()]
-        items += [
-            {"provider_id": "mock_search", "capability": "web_search", "enabled": True, "mode": "mock", "health": "healthy",
-             "reason": "default_mock", "cost_policy": "Rp0"},
-            {"provider_id": "template_llm", "capability": "text_generation", "enabled": True, "mode": "mock",
-             "health": "healthy", "reason": "Template deterministik (zovrena.agents.text), tanpa panggilan model", "cost_policy": "Rp0"},
-            {"provider_id": "workers_ai", "capability": "text_generation", "enabled": False, "mode": "mock",
-             "health": "disabled", "reason": "not_activated", "cost_policy": "Alokasi gratis belum diverifikasi"},
-            {"provider_id": "manual_payment", "capability": "payments", "enabled": True, "mode": "manual", "health": "healthy",
-             "reason": "Belum ada payment gateway; pembayaran dikonfirmasi manual oleh owner/admin", "cost_policy": "Rp0"},
-            {"provider_id": "manual_shipping", "capability": "shipping", "enabled": True, "mode": "manual", "health": "healthy",
-             "reason": "Resi diisi manual; belum ada integrasi kurir", "cost_policy": "Rp0"},
-            {"provider_id": "manual_marketplace", "capability": "marketplace", "enabled": True, "mode": "manual",
-             "health": "healthy", "reason": "Listing marketplace dikelola manual", "cost_policy": "Rp0"},
-        ]
-        return self._ok(items)
 
     # ------------------------------------------------------------ approvals
     async def ops_approvals(self, ctx, m):

@@ -45,10 +45,11 @@ LIST_LIMIT = 100
 
 from .base import ApiError, Context, HttpRequest, HttpResponse, Membership, new_id, now_iso  # noqa: F401
 from .ops import OpsMixin
+from .providers_api import ProvidersMixin
 from .store import StoreMixin
 
 
-class App(OpsMixin, StoreMixin):
+class App(OpsMixin, ProvidersMixin, StoreMixin):
     def __init__(self, *, db: Database, env: Mapping[str, Any],
                  jwks_cache_factory: Callable[[str], JwksCache]):
         self.db = db
@@ -105,6 +106,8 @@ class App(OpsMixin, StoreMixin):
         method, path = ctx.request.method, ctx.request.path.rstrip("/") or "/"
         if method == "GET" and path == "/health":
             return await self.health()
+        if method == "POST" and (vm := re.fullmatch(r"/api/v1/internal/providers/([a-z_]{1,40})/verify", path)):
+            return await self.internal_provider_verify(ctx, vm.group(1))
         if method == "GET" and path == "/api/v1/meta":
             return HttpResponse(200, self.meta())
         if method == "GET" and path == "/api/v1/auth/config":
@@ -152,7 +155,7 @@ class App(OpsMixin, StoreMixin):
 
     # ---------------------------------------------------------- public routes
     async def health(self) -> HttpResponse:
-        base = {"service": "zovrena-api", "provider_mode": "mock",
+        base = {"service": "zovrena-api", "provider_mode": "live" if self.providers_live_allowed() else "mock",
                 "authentication": "configured" if self._config else "not_configured"}
         try:
             rows = await self.db.all(
@@ -165,12 +168,13 @@ class App(OpsMixin, StoreMixin):
         missing = sorted(EXPECTED_TABLES - names)
         if missing:
             return HttpResponse(503, {**base, "status": "degraded", "database": "connected", "missing_tables": missing})
-        return HttpResponse(200, {**base, "status": "ok", "database": "connected", "schema": "0002_commerce_os" if "orders" in names else "0001_commerce_core"})
+        return HttpResponse(200, {**base, "status": "ok", "database": "connected", "schema": ("0004_provider_operations" if "provider_calls" in names else "0003_agent_checkpoints"
+                       if "langgraph_checkpoints" in names else "0002_commerce_os" if "orders" in names else "0001_commerce_core")})
 
     def meta(self) -> dict:
         return {"product": "ZOVRENA", "platform": "Agentic Multi-Category Commerce", "api_version": "v1",
                 "authentication": "clerk", "authentication_ready": self._config is not None,
-                "provider_mode": "mock", "payment_mode": "manual", "agent_engine": "langgraph",
+                "provider_mode": "live" if self.providers_live_allowed() else "mock", "payment_mode": "manual", "agent_engine": "langgraph",
                 "storefront_configured": bool(str(self.env.get("STOREFRONT_WORKSPACE_ID") or "").strip())}
 
     def auth_config(self) -> HttpResponse:

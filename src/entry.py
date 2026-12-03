@@ -16,7 +16,8 @@ from zovrena.security.clerk import JwksCache
 from zovrena.web.pages import render_page
 
 ENV_KEYS = ("APP_ENV", "CLERK_PUBLISHABLE_KEY", "CLERK_ISSUER", "CLERK_AUTHORIZED_PARTIES", "OWNER_CLERK_USER_IDS",
-            "STOREFRONT_WORKSPACE_ID")
+            "STOREFRONT_WORKSPACE_ID", "PROVIDERS_LIVE_ENABLED", "PROVIDERS_KILL_SWITCH", "OPS_VERIFY_TOKEN",
+            "TAVILY_API_KEY", "SERPAPI_API_KEY", "TINYFISH_API_KEY", "FIRECRAWL_API_KEY")
 
 # Per-isolate JWKS caches survive across requests handled by the same isolate.
 _JWKS_CACHES: dict[str, JwksCache] = {}

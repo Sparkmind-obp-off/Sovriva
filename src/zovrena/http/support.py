@@ -17,6 +17,7 @@ DEFAULT_SETTINGS = {
     "store_name": "ZOVRENA", "storefront_enabled": 0, "margin_floor_bps": 2000, "marketplace_fee_bps": 0,
     "payment_fee_bps": 0, "return_reserve_bps": 300, "flat_shipping_minor": 0,
     "free_shipping_threshold_minor": None, "freshness_hours": 72, "payment_mode": "manual", "agents_enabled": 1,
+    "payment_instructions": "",
 }
 
 

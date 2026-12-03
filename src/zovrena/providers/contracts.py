@@ -36,6 +36,7 @@ class ProviderPolicy:
     timeout_seconds: int = 15
     max_retries: int = 0
     daily_request_limit: int = 0
+    monthly_request_limit: int = 0  # 0 = no monthly cap (used for providers with monthly free tiers)
 
     def __post_init__(self) -> None:
         if not self.provider_id.strip():
@@ -44,8 +45,8 @@ class ProviderPolicy:
             raise ValueError("timeout_seconds must be between 1 and 60")
         if not 0 <= self.max_retries <= 3:
             raise ValueError("max_retries must be between 0 and 3")
-        if self.daily_request_limit < 0:
-            raise ValueError("daily_request_limit cannot be negative")
+        if self.daily_request_limit < 0 or self.monthly_request_limit < 0:
+            raise ValueError("request limits cannot be negative")
         if self.mode is ProviderMode.LIVE and not self.enabled:
             raise ValueError("live mode requires enabled=True")
 
@@ -55,6 +56,8 @@ class ProviderRequest:
     capability: Capability
     query: str
     max_results: int = 5
+    region: str = "ID"     # ISO country (Indonesia-first default)
+    language: str = "id"
 
     def __post_init__(self) -> None:
         if not isinstance(self.query, str) or not self.query.strip() or len(self.query) > 2000:
@@ -76,7 +79,7 @@ class ProviderError(Exception):
     """Normalized provider failure. ``code`` is stable and safe to show/log; no secrets or raw bodies.
 
     Codes: timeout, rate_limited, upstream, auth, invalid_request, invalid_response,
-    quota_exceeded, quota_not_configured, capability_unavailable.
+    quota_exceeded, quota_not_configured, capability_unavailable, live_unavailable, provider_disabled.
     """
 
     def __init__(self, code: str, *, retryable: bool = False, detail: str = ""):

@@ -103,9 +103,21 @@ class DefaultDenyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.mode, ProviderMode.MOCK)
         self.assertIn("adapter_not_implemented", gw.audit[-1]["live_denied"])
 
-    async def test_shipped_registry_has_no_live_adapters_and_all_disabled(self):
-        self.assertTrue(all(not p.enabled and p.mode is ProviderMode.MOCK for p in DEFAULT_POLICIES))
-        self.assertEqual(ProviderGateway(ProviderRegistry()).live_adapter_ids(), ())
+    async def test_shipped_registry_without_global_flag_never_goes_live(self):
+        from zovrena.providers.adapters import make_live_adapters
+        calls = []
+
+        async def transport(*a):
+            calls.append(a)
+            return 200, "{}"
+        gw = ProviderGateway(ProviderRegistry(), live_adapters=make_live_adapters(transport),
+                             secrets={"TAVILY_API_KEY": "k", "TINYFISH_API_KEY": "k"}, request_counter=no_sleep)
+        result = await gw.execute(REQ)
+        self.assertEqual(result.mode, ProviderMode.MOCK)
+        self.assertEqual(calls, [])
+        self.assertIn("global_live_flag_off", gw.audit[-1]["live_denied"])
+        paid = [p for p in DEFAULT_POLICIES if p.capability is Capability.BROWSER_AUTOMATION]
+        self.assertTrue(paid and all(not p.enabled for p in paid))
 
     async def test_mock_adapter_cannot_claim_live(self):
         with self.assertRaises(ValueError):

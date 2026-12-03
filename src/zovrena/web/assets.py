@@ -33,7 +33,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,te
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600}
 tr.clickable{cursor:pointer}tr.clickable:hover{background:var(--p50)}.table-wrap{overflow-x:auto}
 .badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--p50);color:var(--p)}
-.notice{padding:12px 14px;border-radius:8px;background:#FFF6E5;color:var(--warn);margin:8px 0 16px}.notice.ok{background:#E9F5EC;color:var(--ok)}
+.prewrap{white-space:pre-wrap;word-break:break-word}.notice{padding:12px 14px;border-radius:8px;background:#FFF6E5;color:var(--warn);margin:8px 0 16px}.notice.ok{background:#E9F5EC;color:var(--ok)}
 .notice.error,.error{background:#FDECEA;color:var(--err)}.skeleton{height:14px;background:linear-gradient(90deg,#eee,#f6f6f6,#eee);border-radius:4px;margin:8px 0}
 label{display:block;font-weight:600;margin:10px 0 4px}input,select,textarea{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;width:100%;max-width:420px;background:#fff}
 textarea{max-width:100%;min-height:90px}input[type=checkbox]{width:auto}.field small{display:block}
@@ -353,7 +353,8 @@ STORE_BODY = r"""
         field('Kota/Kabupaten (wajib)', input('city', { required: true, value: addr.city || '', autocomplete: 'address-level2' })),
         field('Provinsi (wajib)', input('province', { required: true, value: addr.province || '', autocomplete: 'address-level1' })),
         field('Kode pos (wajib)', input('postal_code', { required: true, inputmode: 'numeric', pattern: '[0-9]{5}', maxlength: '5', value: addr.postal_code || '', autocomplete: 'postal-code' }))),
-      notice(storeInfo.payment_note || 'Pembayaran dikonfirmasi manual.')],
+      notice(storeInfo.payment_note || 'Pembayaran dikonfirmasi manual.'),
+      storeInfo.payment_instructions ? el('div', { class: 'notice', id: 'payment-instructions' }, el('strong', {}, 'Cara pembayaran: '), el('div', { class: 'prewrap' }, storeInfo.payment_instructions)) : ''],
       'Buat pesanan (' + rp(q.total_minor) + ')', async v => {
         const res = await api('POST', '/api/v1/store/checkout', {
           items: items.map(i => ({ variant_id: i.variant_id, quantity: i.quantity })), expected_total_minor: q.total_minor,
@@ -399,7 +400,9 @@ STORE_BODY = r"""
       card(el('h1', {}, 'Pesanan ', o.order_number), el('p', {}, 'Status: ', badge(statusLabel(o.status)), ' · Pembayaran: ', statusLabel(o.payment_status), ' (manual)'),
         table(d.items, [['title', 'Produk'], ['variant_name', 'Varian'], ['quantity', 'Jml'], ['unit_price_minor', 'Harga', rp], ['line_total_minor', 'Subtotal', rp]]),
         el('p', { class: 'right' }, 'Ongkir: ', rp(o.shipping_minor)), el('p', { class: 'right total' }, 'Total: ', rp(o.total_minor)),
-        o.status === 'pending_payment' ? notice('Pembayaran online belum aktif. Tim kami akan menghubungi Anda melalui nomor yang Anda berikan.') : '',
+        o.status === 'pending_payment' ? (storeInfo && storeInfo.payment_instructions
+          ? el('div', { class: 'notice', id: 'payment-instructions' }, el('strong', {}, 'Cara pembayaran (total ' + rp(o.total_minor) + ', sertakan nomor pesanan ' + o.order_number + '): '), el('div', { class: 'prewrap' }, storeInfo.payment_instructions))
+          : notice('Pembayaran online belum aktif. Tim kami akan menghubungi Anda melalui nomor yang Anda berikan.')) : '',
         d.tracking ? el('p', {}, 'Pengiriman: ', d.tracking.courier || '-', ' · Resi ', el('code', {}, d.tracking.tracking_number)) : '', cancel),
       card(el('h2', {}, 'Riwayat'), el('ul', { class: 'timeline' }, d.timeline.map(t => el('li', {}, statusLabel(t.to_status), ' - ', el('span', { class: 'muted' }, fmtDate(t.created_at)))))),
       card(el('h2', {}, 'Alamat pengiriman'), el('p', {}, Object.values(o.shipping_address || {}).filter(Boolean).join(', '))));
@@ -637,7 +640,16 @@ OPS_BODY = r"""
         card(el('h2', {}, 'Skor & margin'), json({ score: r.score, margin: r.margin })));
     }
     const rows = (await wsApi('GET', '/research')).data;
-    shell('research', el('h1', {}, 'Riset produk'), has('operate') ? el('p', {}, el('button', { class: 'primary', type: 'button', onclick: () => go('/app/agents/product_research') }, 'Riset baru (agen)')) : '',
+    const results = el('div', { id: 'research-search-results' });
+    const showItems = d => results.replaceChildren(d.notice ? notice(d.notice) : notice(`Sumber: ${d.provider_id} (${d.mode}) · ${d.result_count} hasil. Hasil penyedia adalah hipotesis, bukan bukti terverifikasi.`, 'ok'),
+      el('ul', {}, (d.items || []).map(i => el('li', {}, i.url ? el('a', { href: i.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, i.title || i.url) : (i.title || i.statement || ''),
+        i.snippet ? el('div', { class: 'muted' }, i.snippet) : '', i.content ? el('pre', { class: 'prewrap' }, String(i.content).slice(0, 3000)) : ''))));
+    const tools = has('operate') ? card(el('div', { class: 'grid2' },
+      form('Cari di web (penyedia live)', [field('Kata kunci', input('query', { required: true, minlength: '2', maxlength: '300', placeholder: 'mis. tumbler stainless 1 liter' }))],
+        'Cari', async v => { showItems((await wsApi('POST', '/research/search', { query: v.query, max_results: 8 })).data); return 'Selesai.'; }),
+      form('Ekstrak halaman (URL https)', [field('URL', input('url', { required: true, type: 'url', placeholder: 'https://...' }))],
+        'Ekstrak', async v => { showItems((await wsApi('POST', '/research/extract', { url: v.url })).data); return 'Selesai.'; })), results) : '';
+    shell('research', el('h1', {}, 'Riset produk'), has('operate') ? el('p', {}, el('button', { class: 'primary', type: 'button', onclick: () => go('/app/agents/product_research') }, 'Riset baru (agen)')) : '', tools,
       card(table(rows, [['title', 'Judul'], ['status', 'Status', badge], ['recommendation', 'Rekomendasi'], ['score', 'Skor'], ['created_at', 'Dibuat', fmtDate]], r => go('/app/research/' + r.id))));
   }
 
@@ -761,9 +773,31 @@ OPS_BODY = r"""
 
   async function vProviders() {
     loading('providers');
-    const rows = (await wsApi('GET', '/providers')).data;
-    shell('providers', el('h1', {}, 'Registri penyedia'), notice('Semua penyedia berbayar nonaktif (kebijakan Rp0). Aktivasi memerlukan keputusan owner dan perubahan konfigurasi server.'),
-      card(table(rows, [['provider_id', 'Penyedia', v => el('code', {}, v)], ['capability', 'Kapabilitas'], ['mode', 'Mode', badge], ['enabled', 'Aktif', v => v ? 'Ya' : 'Tidak'], ['health', 'Kesehatan'], ['reason', 'Keterangan'], ['cost_policy', 'Biaya']])));
+    const res = await wsApi('GET', '/providers'); const rows = res.data;
+    const real = rows.filter(r => r.daily_limit !== undefined); const other = rows.filter(r => r.daily_limit === undefined);
+    const owner = M.role === 'owner';
+    const out = el('div', { id: 'provider-test-result' });
+    const actions = r => owner && r.state !== 'NOT_IMPLEMENTED' ? el('span', { class: 'row' },
+      el('button', { type: 'button', onclick: async ev => { ev.target.disabled = true; out.replaceChildren(notice('Menguji ' + r.provider_id + '...'));
+        try { const t = (await wsApi('POST', '/providers/' + r.provider_id + '/test', {})).data; out.replaceChildren(notice(`${r.provider_id}: ${t.mode} · ${t.result_count} hasil · ${t.latency_ms ?? '-'} ms`, 'ok')); }
+        catch (e) { out.replaceChildren(errorBox(e)); } finally { ev.target.disabled = false; } } }, 'Uji'),
+      el('button', { type: 'button', onclick: async () => { await wsApi('PATCH', '/providers/' + r.provider_id, { enabled: r.state === 'DISABLED' }); vProviders(); } },
+        r.state === 'DISABLED' ? 'Aktifkan' : 'Matikan')) : '';
+    shell('providers', el('h1', {}, 'Registri penyedia'),
+      notice(`Mode live global: ${res.live_flag ? 'AKTIF' : 'nonaktif'}${res.kill_switch ? ' · KILL SWITCH AKTIF' : ''}. Batas harian di bawah kuota gratis tiap penyedia; penyedia berbayar tidak diaktifkan.`),
+      card(el('h2', {}, 'Penyedia eksternal'), table(real, [['name', 'Penyedia'], ['capability', 'Kapabilitas'], ['state', 'Status', badge],
+        ['secret_configured', 'Kredensial', v => v ? 'Terpasang' : 'Belum'], ['usage_today', 'Hari ini', (v, r) => `${v}/${r.daily_limit}`],
+        ['usage_month', 'Bulan ini', (v, r) => r.monthly_limit ? `${v}/${r.monthly_limit}` : v], ['last_error', 'Error terakhir'],
+        ['cost_policy', 'Biaya'], ['provider_id', '', (v, r) => actions(r)]]), out),
+      card(el('h2', {}, 'Mode internal'), table(other, [['provider_id', 'Penyedia', v => el('code', {}, v)], ['capability', 'Kapabilitas'], ['mode', 'Mode', badge], ['reason', 'Keterangan'], ['cost_policy', 'Biaya']])),
+      card(el('h2', {}, 'Log panggilan penyedia'), el('p', {}, link('/app/providers/calls', 'Lihat 200 panggilan terakhir'))));
+  }
+  async function vProviderCalls() {
+    loading('providers');
+    const rows = (await wsApi('GET', '/provider-calls')).data;
+    shell('providers', link('/app/providers', '\u2190 Penyedia'), el('h1', {}, 'Log panggilan penyedia'),
+      card(table(rows, [['created_at', 'Waktu', fmtDate], ['provider_id', 'Penyedia'], ['mode', 'Mode', badge], ['outcome', 'Hasil', badge],
+        ['attempts', 'Percobaan'], ['latency_ms', 'ms'], ['error_code', 'Error'], ['purpose', 'Tujuan']])));
   }
   async function vSettings() {
     loading('settings');
@@ -776,13 +810,14 @@ OPS_BODY = r"""
           field('Ongkir flat (Rp)', input('ship', { type: 'number', min: '0', value: fromMinor(s.flat_shipping_minor), disabled: ro })),
           field('Gratis ongkir mulai (Rp, kosong = tidak ada)', input('free', { type: 'number', min: '0', value: fromMinor(s.free_shipping_threshold_minor), disabled: ro })),
           field('Kesegaran penawaran (jam)', input('fresh', { type: 'number', min: '1', max: '720', value: s.freshness_hours, disabled: ro }))),
+        field('Instruksi pembayaran untuk pelanggan (rekening/e-wallet, maks. 1000 karakter)', textarea('payment_instructions', s.payment_instructions || '', { rows: '4', maxlength: '1000', disabled: ro })),
         checkbox('storefront_enabled', 'Toko online aktif (produk terbit tampil publik)', s.storefront_enabled), checkbox('agents_enabled', 'Agen AI aktif', s.agents_enabled),
         el('p', { class: 'muted' }, 'Mode pembayaran: ', s.payment_mode, ' (gateway belum dikonfigurasi).')],
         'Simpan pengaturan', async v => {
           if (ro) return 'Tidak ada perubahan.';
           const bps = x => Math.round(Number(x) * 100);
           await wsApi('PATCH', '/settings', { store_name: v.store_name, margin_floor_bps: bps(v.margin), marketplace_fee_bps: bps(v.mkt), payment_fee_bps: bps(v.pay), return_reserve_bps: bps(v.ret),
-            flat_shipping_minor: toMinor(v.ship) || 0, free_shipping_threshold_minor: toMinor(v.free), freshness_hours: toInt(v.fresh), storefront_enabled: v.storefront_enabled, agents_enabled: v.agents_enabled });
+            flat_shipping_minor: toMinor(v.ship) || 0, free_shipping_threshold_minor: toMinor(v.free), freshness_hours: toInt(v.fresh), storefront_enabled: v.storefront_enabled, agents_enabled: v.agents_enabled, payment_instructions: v.payment_instructions || '' });
           return 'Pengaturan tersimpan.';
         })),
       card(el('h2', {}, 'Workspace'), kv({ 'Workspace ID': el('code', {}, M.workspace_id), 'User ID Anda': el('code', {}, ME.user_id) }),
@@ -817,7 +852,7 @@ OPS_BODY = r"""
         case 'agents': return id === 'runs' && sub ? await vRun(sub) : await vAgents(id);
         case 'approvals': return await vApprovals(id);
         case 'orders': return id ? await vOrder(id) : await vOrders();
-        case 'providers': return await vProviders();
+        case 'providers': return id === 'calls' ? await vProviderCalls() : await vProviders();
         case 'settings': return await vSettings();
         case 'members': return has('admin') ? await vMembers() : shell('', notice('Tidak diizinkan.', 'error'));
         case 'audit': return has('admin') ? await vAudit() : shell('', notice('Tidak diizinkan.', 'error'));

@@ -11,8 +11,8 @@ class FlakyApp(App):
     """App whose mock web_search fails a configurable number of times (transient provider outage)."""
     failures = 0
 
-    def _agent_tools(self, ws, settings):
-        tools = super()._agent_tools(ws, settings)
+    def _agent_tools(self, ws, settings, **kw):
+        tools = super()._agent_tools(ws, settings, **kw)
         original = tools["web_search"]
 
         async def flaky(keyword):
@@ -123,8 +123,8 @@ class AgentRunHardeningTests(CommerceCase):
 
     async def test_provider_output_cannot_change_deterministic_decision(self):
         class InjectingApp(App):
-            def _agent_tools(self, ws, settings):
-                tools = super()._agent_tools(ws, settings)
+            def _agent_tools(self, ws, settings, **kw):
+                tools = super()._agent_tools(ws, settings, **kw)
 
                 async def hostile(keyword):
                     return {"provider_id": "mock_search", "mode": "mock",

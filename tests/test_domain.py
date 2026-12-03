@@ -22,14 +22,17 @@ class MarginTests(unittest.TestCase):
 
 
 class ProviderPolicyTests(unittest.TestCase):
-    def test_all_external_providers_are_off_by_default(self):
-        statuses = ProviderRegistry().status()
-        self.assertEqual(len(statuses), 4)
-        self.assertTrue(all(not item.enabled for item in statuses))
-
-    def test_live_use_is_denied_by_default(self):
+    def test_paid_browser_automation_is_never_enabled(self):
+        statuses = {s.provider_id: s for s in ProviderRegistry().status()}
+        self.assertFalse(statuses["tinyfish_agent"].enabled)
         with self.assertRaises(PermissionError):
-            ProviderRegistry().require_live_enabled("tavily")
+            ProviderRegistry().require_live_enabled("tinyfish_agent")
+
+    def test_live_capable_policies_all_have_limits(self):
+        for policy in ProviderRegistry().policies():
+            if policy.enabled:
+                self.assertGreater(policy.daily_request_limit, 0, policy.provider_id)
+                self.assertLessEqual(policy.max_retries, 1, policy.provider_id)
 
 
 class ProductResearchTests(unittest.TestCase):

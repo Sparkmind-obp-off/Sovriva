@@ -92,6 +92,7 @@ class StoreMixin:
             "flat_shipping_minor": settings["flat_shipping_minor"],
             "free_shipping_threshold_minor": settings["free_shipping_threshold_minor"],
             "payment_mode": "manual",
+            "payment_instructions": settings.get("payment_instructions") or "",
             "payment_note": "Pembayaran online belum aktif. Pesanan dikonfirmasi manual oleh tim ZOVRENA."}})
 
     async def store_categories(self):
@@ -200,10 +201,16 @@ class StoreMixin:
         key = ctx.request.headers.get("idempotency-key", "")
         if not IDEMPOTENCY_RE.match(key):
             raise self.invalid([{"field": "Idempotency-Key", "code": "header_required"}])
+        import hashlib
+
+        request_hash = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
         existing = await self.db.first(
-            "SELECT id, order_number, status, total_minor FROM orders WHERE workspace_id = ? AND customer_clerk_user_id = ? "
-            "AND idempotency_key = ?", (ws, principal.user_id, key))
+            "SELECT id, order_number, status, total_minor, request_hash FROM orders WHERE workspace_id = ? "
+            "AND customer_clerk_user_id = ? AND idempotency_key = ?", (ws, principal.user_id, key))
         if existing:
+            stored = existing.pop("request_hash", None)
+            if stored and stored != request_hash:
+                raise ApiError(409, "idempotency.key_reused", "Idempotency-Key sudah dipakai untuk pesanan yang berbeda.")
             return HttpResponse(200, {"data": {**existing, "replayed": True}})
         contact = body.get("contact") if isinstance(body.get("contact"), dict) else {}
         address = body.get("address") if isinstance(body.get("address"), dict) else {}
@@ -231,10 +238,10 @@ class StoreMixin:
         oid = new_id("ord")
         number = f"ZOV-{time.strftime('%y%m%d', time.gmtime())}-{secrets.token_hex(3).upper()}"
         stmts = [("INSERT INTO orders (id, workspace_id, order_number, customer_clerk_user_id, status, payment_status, payment_mode, "
-                  "subtotal_minor, shipping_minor, total_minor, contact_json, shipping_address_json, idempotency_key) "
-                  "VALUES (?, ?, ?, ?, 'pending_payment', 'awaiting', 'manual', ?, ?, ?, ?, ?, ?)",
+                  "subtotal_minor, shipping_minor, total_minor, contact_json, shipping_address_json, idempotency_key, request_hash) "
+                  "VALUES (?, ?, ?, ?, 'pending_payment', 'awaiting', 'manual', ?, ?, ?, ?, ?, ?, ?)",
                   (oid, ws, number, principal.user_id, totals["subtotal_minor"], totals["shipping_minor"], totals["total_minor"],
-                   json.dumps(clean_contact), json.dumps(clean_address), key))]
+                   json.dumps(clean_contact), json.dumps(clean_address), key, request_hash))]
         for line in totals["lines"]:
             # Conditional decrement: violates CHECK (stock >= 0) if stock changed concurrently -> whole batch rolls back.
             stmts.append(("UPDATE product_variants SET stock_quantity = stock_quantity - ? WHERE workspace_id = ? AND id = ?",
