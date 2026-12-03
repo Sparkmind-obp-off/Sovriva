@@ -731,7 +731,7 @@ OPS_BODY = r"""
     loading('orders');
     const [d, sups] = await Promise.all([wsApi('GET', '/orders/' + id), wsApi('GET', '/suppliers')]);
     const o = d.order, f = d.fulfillment || {}, reload = () => vOrder(id);
-    const NEXT = { pending_payment: ['cancelled'], paid: ['cancelled'], processing: ['cancelled'], shipped: ['delivered'], delivered: ['completed'] };
+    const NEXT = { pending_payment: ['cancelled'], paid: ['processing'], shipped: ['delivered'], delivered: ['completed'] };
     const parts = [];
     if (o.status === 'pending_payment' && has('admin')) parts.push(form('Konfirmasi pembayaran manual', [notice('Tandai dibayar hanya setelah dana benar-benar diterima.'), field('Catatan bukti (wajib)', input('note', { required: true }))],
       'Tandai dibayar', async v => { await wsApi('POST', `/orders/${id}/payments`, v); reload(); return false; }, { confirm: 'Konfirmasi pembayaran sudah diterima?' }));
@@ -745,7 +745,7 @@ OPS_BODY = r"""
     if (has('operate') && o.status === 'processing' && f.tracking_number) parts.push(form('', [], 'Tandai dikirim', async () => { await wsApi('PATCH', `/orders/${id}/fulfillment`, { status: 'shipped' }); reload(); return false; }));
     if (has('operate') && NEXT[o.status]) parts.push(form('Ubah status', [field('Status baru', select('to', NEXT[o.status].map(s => [s, statusLabel(s)]))), field('Catatan', input('note'))],
       'Ubah status', async v => { await wsApi('POST', `/orders/${id}/transitions`, v); reload(); return false; }, { confirm: 'Ubah status pesanan?' }));
-    if (has('operate') && ['paid', 'processing', 'shipped', 'delivered', 'completed'].includes(o.status)) parts.push(form('Ajukan refund', [field('Alasan (wajib)', input('reason', { required: true }))],
+    if (has('operate') && ['paid', 'processing', 'shipped', 'delivered'].includes(o.status)) parts.push(form('Ajukan refund', [field('Alasan (wajib)', input('reason', { required: true }))],
       'Ajukan refund', async v => { const r = await wsApi('POST', `/orders/${id}/refund-requests`, v); return 'Diajukan: ' + r.data.approval_id + '. Dana dikembalikan manual setelah disetujui owner.'; }, { danger: true }));
     shell('orders', link('/app/orders', '\u2190 Pesanan'), el('h1', {}, 'Pesanan ', o.order_number, ' ', badge(statusLabel(o.status))),
       card(kv({ Pembayaran: `${statusLabel(o.payment_status)} (${o.payment_mode})`, Subtotal: rp(o.subtotal_minor), Ongkir: rp(o.shipping_minor), Total: rp(o.total_minor), Dibuat: fmtDate(o.created_at),

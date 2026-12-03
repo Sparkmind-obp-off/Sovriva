@@ -17,8 +17,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from langchain_core.prompts import PromptTemplate
-from langgraph.graph import END, START, StateGraph
+# LangGraph / LangChain are imported lazily (inside run_workflow / TemplateModel.render)
+# so that storefront, auth and ops routes never pay the import cost (~3-4 s cold in Pyodide).
 
 from ..commerce.pricing import calculate_unit_economics
 from ..commerce.scoring import ProductScoreInput, score_product
@@ -81,6 +81,8 @@ class TemplateModel:
     """LangChain PromptTemplate-based text generation (deterministic, no LLM call)."""
 
     def render(self, template: str, **variables) -> str:
+        from langchain_core.prompts import PromptTemplate
+
         return PromptTemplate.from_template(template).format(**variables)
 
 
@@ -432,6 +434,8 @@ async def run_workflow(workflow_id: str, payload: dict, deps: Deps) -> dict:
                                     "state": {"error": f"{type(exc).__name__}"}})
                 return {**state, "_error": f"node_failed:{name}"}
         return node
+
+    from langgraph.graph import END, START, StateGraph
 
     graph = StateGraph(dict)
     names = [n for n, _ in workflow.nodes]
