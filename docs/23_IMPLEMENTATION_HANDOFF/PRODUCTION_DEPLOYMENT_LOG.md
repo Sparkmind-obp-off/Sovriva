@@ -91,3 +91,42 @@ Live verification (curl from sandbox):
 - `/sign-in`, `/app`, `/app/static/app.js` → 200.
 
 Not done (requires explicit owner approval): custom domain `app.zovrena.biz.id` (DNS change). Until then browser sign-in on workers.dev is rejected by Clerk Production (origin check), by design.
+
+---
+
+## 2026-12-03 — Commerce OS deployment (storefront, ops console, LangGraph agents)
+
+Method: BYOK, `uv run pywrangler deploy` (workers-py 1.17.9, wrangler 4.170.0), account `a167a50f1272635d3c1145aab3cd8f98`, Worker `zovrena-api`, route `app.zovrena.biz.id`.
+
+### Database (D1 `zovrena-production`, id `98514f34-c37f-49d4-9cbb-233451938e12`)
+- Identity checked with `wrangler d1 list`; it matches `wrangler.jsonc`.
+- Before the migration: only `0001_commerce_core.sql` was applied. All 8 domain tables had 0 rows.
+- Review: `0002_commerce_os.sql` has 38 statements: 17 `ALTER TABLE … ADD COLUMN`, 11 `CREATE TABLE`, 10 `CREATE INDEX`. It has no DROP, DELETE, UPDATE or REPLACE.
+- Backup: `wrangler d1 export --remote` produced `zovrena-production_pre0002_2026-12-03T090259Z.sql`, sha256 `2353ed500183eca26587fc059f1d2494007c751cac40186a77258ba7f5e82827`. The file is stored outside git in the sandbox and in AI Drive.
+- Backup check: the export was restored into a fresh SQLite database (`integrity_check` = ok), and 0002 was applied to that restored copy (ok).
+- Time Travel bookmark before the migration: `00000008-00000000-00005136-c9c87832000518ae16b9fcac127bbf52`.
+- Applied: `wrangler d1 migrations apply --remote`. 39 commands ran; status ✅.
+- After the migration: 22 tables, including all 11 new tables and the new `products`/`suppliers` columns. `d1_migrations` lists 0001 and 0002. Row counts did not change (all 0).
+
+### Runtime fixes found only in the real Pyodide runtime (`pywrangler dev`)
+1. `langgraph==1.2.25` cannot be resolved against the Pyodide index, because `ormsgpack` has no Pyodide wheel. Pinned instead: `langgraph==0.4.3` and `langchain-core==0.3.86`. LangGraph and LangChain are imported lazily, only when an agent runs.
+2. The workers SDK 1.9.x wraps env bindings. D1 proxies were destroyed mid-iteration and mid-batch, so `/health` reported `database: unavailable` and every write returned 500. The adapter now uses the raw binding (`binding._binding`) and converts the row list itself.
+3. CSP: Clerk Protect probes `*.client.protect.clerk.com` on ports 8443, 18443, 2082 and 992. Added `https://*.protect.clerk.com:*`. Verified in a browser: no CSP violations remain on `/` or `/sign-in`.
+4. The ops console order and product detail views read `d.order` instead of `res.data.order`. Fixed.
+
+### Versions
+| Version ID | Contents |
+|---|---|
+| `e048fdef-fb46-42cc-8c71-cc6ff151944d` | Commerce OS + D1 adapter fix |
+| `0130c295-07e5-449e-bbd1-bafc79090c29` | CSP fix for Protect ports |
+| `da6d0b80-23a4-4754-8c3d-2d1924faaaa2` | **current** — console detail-view fix (startup 675 ms, bundle 22.4 MB / gzip 5.3 MB) |
+
+### Verification
+- Unit/integration tests: `python3 -m pytest -q` → 122 passed (91 subtests).
+- Local real-runtime E2E (`pywrangler dev` + local D1 + test JWKS): ops flow 19/19, storefront flow 15/15, including all 6 LangGraph workflows executed inside Pyodide.
+- Browser (Playwright Chromium, against the local real runtime, with Clerk replaced by a test session shim): 40/40, covering storefront browse/search/PDP/cart/checkout/order/profile, mobile at 390 px, all 13 console menus, forms, an agent run, non-member access denial and the signed-out redirect.
+- Live `app.zovrena.biz.id`: `/health` 200 `schema 0002_commerce_os`; `/api/v1/me`, `/api/v1/workspaces/*`, `/api/v1/store/me/orders` and agent POST all return 401 without a session; all storefront and console pages and assets return 200; `/api/v1/store/info` returns `enabled:false, reason:not_configured` (intentional setup state).
+- **Not verified:** a real Google sign-in. The agent cannot complete the interactive OAuth flow, so the owner must test it.
+
+### Guardrails
+No paid resource, billing change, DNS change, supplier contact, payment, refund or marketplace action was made. No production business data was seeded. `OWNER_CLERK_USER_IDS` stays empty. `STOREFRONT_WORKSPACE_ID` is not set.

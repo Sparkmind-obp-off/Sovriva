@@ -34,6 +34,26 @@ This repository is the implementation home for the ZOVRENA commerce platform and
 6. No autonomous live purchasing, supplier commitments, order placement, refunds, or other irreversible financial actions without an explicit human approval gate.
 7. Do not claim a provider, model, package, or Cloudflare binding is available until verified in the target runtime/account.
 
+## Current implementation (deployed 2026-12-03)
+
+Live: https://app.zovrena.biz.id. This is a single Python Worker (`zovrena-api`) with D1 `zovrena-production`, schema `0002_commerce_os`.
+
+| Area | Routes |
+|---|---|
+| Storefront (public) | `/`, `/produk`, `/produk/{slug}`, `/keranjang`, `/checkout`, `/akun`, `/akun/pesanan/{id}` |
+| Ops console (members only) | `/app` with 13 menus: dashboard, products, categories, suppliers, margin calculator, research, AI agents, approvals, orders, providers, settings, members, audit |
+| Store API | `GET /api/v1/store/{info,categories,products,products/{slug}}`, `POST /api/v1/store/cart/quote`, `POST /api/v1/store/checkout` (Idempotency-Key), `GET/PUT /api/v1/store/me`, `GET /api/v1/store/me/orders[/{id}]`, `POST …/cancel` |
+| Ops API | `/api/v1/workspaces/{ws}/…` covering dashboard, settings, categories, products (+variants, readiness, publication/price-change requests), suppliers (+offers), pricing/calculate, agents, agent-runs, research, providers, approvals (+decision), orders (+transitions, payments, fulfillment, fulfillment/refund requests), members, audit-events |
+| System | `/health`, `/api/v1/meta`, `/api/v1/auth/config`, `/api/v1/me`, `POST /api/v1/workspaces` |
+
+- **Agents:** 6 LangGraph `StateGraph` workflows (`product_research`, `listing_preparation`, `supplier_evaluation`, `order_exception_analysis`, `support_reply_draft`, `performance_analysis`) with per-node checkpoints persisted to D1. Text comes from a LangChain `PromptTemplate` (local deterministic template, Rp0); no real LLM is called. Consequential outcomes create `action_approvals`.
+- **Money and commerce:** payment mode is `manual` (no gateway). Fulfillment and refunds are approved in the app and then executed manually. Publication, price changes on published products and refunds are owner-only decisions.
+- **Environment variables:** `APP_ENV`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `OWNER_CLERK_USER_IDS` (empty means workspace creation is disabled), `STOREFRONT_WORKSPACE_ID` (unset means the store shows a "not opened yet" state). No secrets are required.
+- **Tests:** `python3 -m pytest -q`. Real-runtime E2E scripts are in `tools/e2e/` (run them against `uv run pywrangler dev`).
+- **Deploy:** `uv sync --python 3.13 && uv run pywrangler deploy`. Back up D1 with `wrangler d1 export --remote` before any migration.
+- **Store activation (owner):** (1) sign in with Google; (2) approve adding your Clerk user ID to `OWNER_CLERK_USER_IDS`; (3) create the workspace; (4) set `STOREFRONT_WORKSPACE_ID` to that workspace ID; (5) enable the store in Settings and publish real products through the approval flow.
+- Deployment history: `docs/23_IMPLEMENTATION_HANDOFF/PRODUCTION_DEPLOYMENT_LOG.md`.
+
 ## Start here
 
 - **[ZOVRENA Master Blueprint](docs/ZOVRENA_MASTER_BLUEPRINT.md)** - single source of truth (documentation system v1.0, `docs/00_FOUNDATION` .. `docs/23_IMPLEMENTATION_HANDOFF`; proposals await owner approval)

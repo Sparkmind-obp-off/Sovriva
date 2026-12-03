@@ -501,7 +501,8 @@ OPS_BODY = r"""
 
   async function vProduct(id) {
     loading('products');
-    const [d, cats, sups] = await Promise.all([wsApi('GET', '/products/' + id), wsApi('GET', '/categories'), wsApi('GET', '/suppliers')]);
+    const [res, cats, sups] = await Promise.all([wsApi('GET', '/products/' + id), wsApi('GET', '/categories'), wsApi('GET', '/suppliers')]);
+    const d = res.data;
     const p = d.product, r = d.readiness, published = p.status === 'published', reload = () => vProduct(id);
     const statuses = published ? ['published', 'paused'] : ['candidate', 'researching', 'review', ...(has('admin') ? ['approved'] : []), 'paused', 'rejected'];
     const edit = has('operate') ? card(form('Edit produk', [el('div', { class: 'grid2' },
@@ -729,7 +730,8 @@ OPS_BODY = r"""
   }
   async function vOrder(id) {
     loading('orders');
-    const [d, sups] = await Promise.all([wsApi('GET', '/orders/' + id), wsApi('GET', '/suppliers')]);
+    const [res, sups] = await Promise.all([wsApi('GET', '/orders/' + id), wsApi('GET', '/suppliers')]);
+    const d = res.data;
     const o = d.order, f = d.fulfillment || {}, reload = () => vOrder(id);
     const NEXT = { pending_payment: ['cancelled'], paid: ['processing'], shipped: ['delivered'], delivered: ['completed'] };
     const parts = [];
