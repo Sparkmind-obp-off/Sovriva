@@ -21,7 +21,10 @@
     "APP_ENV": "production",
     "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuem92cmVuYS5iaXouaWQk",
     "CLERK_AUTHORIZED_PARTIES": "https://app.zovrena.biz.id",
-    "OWNER_CLERK_USER_IDS": ""
+    "OWNER_CLERK_USER_IDS": "",
+    // Global live switch for external providers. Live use additionally needs the provider's Worker secret,
+    // the per-provider quota (below each free allowance) and no owner kill switch. Paid providers are never enabled.
+    "PROVIDERS_LIVE_ENABLED": "true"
   },
   "observability": {
     "enabled": true
