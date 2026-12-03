@@ -12,6 +12,17 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Public, non-secret Clerk configuration (publishable keys are public by design).
+  // The Clerk secret key is NOT needed for session verification and must never be committed.
+  // OWNER_CLERK_USER_IDS empty => workspace creation disabled (fail closed) until the owner
+  // sets their Clerk user id. Clerk Production only accepts origins under zovrena.biz.id,
+  // so browser sign-in works once the Worker is served on app.zovrena.biz.id.
+  "vars": {
+    "APP_ENV": "production",
+    "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuem92cmVuYS5iaXouaWQk",
+    "CLERK_AUTHORIZED_PARTIES": "https://app.zovrena.biz.id",
+    "OWNER_CLERK_USER_IDS": ""
+  },
   "observability": {
     "enabled": true
   }
