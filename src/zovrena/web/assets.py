@@ -51,16 +51,29 @@ APP_JS = r"""
     if (!cfgRes.ok) throw new Error('auth_not_configured');
     const cfg = (await cfgRes.json()).data;
     envSlot.textContent = (cfg.environment || '').toUpperCase();
-    await new Promise((resolve, reject) => {
+    const loadScript = (src, attrs = {}) => new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = cfg.frontend_api + '/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
+      s.src = src;
       s.async = true; s.crossOrigin = 'anonymous';
-      s.setAttribute('data-clerk-publishable-key', cfg.publishable_key);
+      Object.entries(attrs).forEach(([key, value]) => s.setAttribute(key, value));
       s.onload = resolve; s.onerror = () => reject(new Error('clerk_script_failed'));
       document.head.appendChild(s);
     });
+    // Clerk Core 3 requires the separately hosted UI bundle before ClerkJS.
+    await loadScript(cfg.frontend_api + '/npm/@clerk/ui@1/dist/ui.browser.js');
+    await loadScript(cfg.frontend_api + '/npm/@clerk/clerk-js@6/dist/clerk.browser.js', {
+      'data-clerk-publishable-key': cfg.publishable_key
+    });
     clerk = window.Clerk;
-    await clerk.load({ signInUrl: '/sign-in', signUpUrl: '/sign-up', signInFallbackRedirectUrl: '/app', signUpFallbackRedirectUrl: '/app', afterSignOutUrl: '/sign-in' });
+    if (!window.__internal_ClerkUICtor) throw new Error('clerk_ui_bundle_unavailable');
+    await clerk.load({
+      ui: { ClerkUI: window.__internal_ClerkUICtor },
+      signInUrl: '/sign-in',
+      signUpUrl: '/sign-up',
+      signInFallbackRedirectUrl: '/app',
+      signUpFallbackRedirectUrl: '/app',
+      afterSignOutUrl: '/sign-in'
+    });
     return clerk;
   }
 
@@ -169,6 +182,7 @@ APP_JS = r"""
       if (e.message === 'signed_out' || e.message === 'session_expired') return;
       if (e.message === 'auth_not_configured') return showError('Autentikasi belum dikonfigurasi di server.');
       if (e.message === 'clerk_script_failed') return showError('Gagal memuat layanan masuk (Clerk). Pastikan domain ini terdaftar di Clerk.');
+      if (e.message === 'clerk_ui_bundle_unavailable') return showError('Komponen UI Clerk tidak berhasil dimuat. Muat ulang halaman atau hubungi administrator.');
       showError(e.message || 'Terjadi kesalahan.', e.cid);
     }
   }

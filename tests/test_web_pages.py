@@ -26,6 +26,10 @@ class PageTests(unittest.TestCase):
         for needle in ("mountSignIn", "mountSignUp", "mountUserButton", "signOut", "getToken",
                        "/api/v1/auth/config", "/api/v1/me"):
             self.assertIn(needle, body)
+        self.assertIn("/npm/@clerk/ui@1/dist/ui.browser.js", body)
+        self.assertIn("/npm/@clerk/clerk-js@6/dist/clerk.browser.js", body)
+        self.assertNotIn("@clerk/clerk-js@5", body)
+        self.assertIn("window.__internal_ClerkUICtor", body)
         status, ctype, _, _ = render_page("GET", "/app/static/app.css")
         self.assertEqual(status, 200)
         self.assertIn("text/css", ctype)
